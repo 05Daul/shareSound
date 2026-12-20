@@ -1,7 +1,7 @@
 package com.sharesound.auth;
 
 import com.sharesound.auth.AuthDtos.AuthResponse;
-import com.sharesound.auth.AuthDtos.UserResponse;
+import com.sharesound.user.UserDtos.UserResponse;
 import com.sharesound.security.JwtProperties;
 import com.sharesound.security.JwtService;
 import com.sharesound.user.User;
@@ -85,12 +85,6 @@ public class AuthService {
     @Transactional
     public void logout(String rawToken) {
         refreshTokens.findByTokenHash(hash(rawToken)).ifPresent(RefreshToken::revoke);
-    }
-
-    @Transactional(readOnly = true)
-    public UserResponse me(Long userId) {
-        return users.findById(userId).map(UserResponse::from)
-                .orElseThrow(() -> new AuthException("사용자를 찾을 수 없습니다."));
     }
 
     private AuthResponse issue(User user) {

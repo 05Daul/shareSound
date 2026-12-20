@@ -33,14 +33,14 @@ mobile (Expo, TS) ─┘                        └─ 파일 저장소 (개발:
 `com.sharesound` 아래에 기능별로 나눈다.
 
 ```
-user/      User, UserRepository
+user/      User, UserService, UserController, UserDtos(UserResponse, ProfileResponse). 프로필과 사진
 auth/      소셜 로그인, 토큰 발급과 갱신, 제공자 검증기
 security/  JWT 발급, 보안 설정, CORS
 track/     Track, TrackService, TrackController, UploadFormat, UploadFiles(업로드 검사와 저장, 클립도 사용)
   processing/  AudioProcessor, FfmpegAudioProcessor, TrackProcessor, WaveformBuilder
 clip/      Clip, ClipService, ClipController
   processing/  VideoProcessor, FfmpegVideoProcessor, ClipProcessor
-media/     ToolRunner(ffmpeg 실행), ProcessingProperties, InvalidMediaException, MediaToolException
+media/     ToolRunner(ffmpeg 실행), ImageProcessor(프로필 사진), ProcessingProperties, InvalidMediaException, MediaToolException
 worker/    ProcessingWorker(트랙과 클립 처리 큐를 주기적으로 돌린다)
 storage/   FileStorage (인터페이스), LocalFileStorage, 나중에 S3FileStorage
 common/    예외 처리, PageResponse, Paging
@@ -86,13 +86,29 @@ common/    예외 처리, PageResponse, Paging
 `trackId`는 부른 곡이며 완료된 트랙이어야 한다(아니면 400).
 응답: `id, caption, durationSec, views, createdAt, user, trackId, status, videoUrl, thumbnailUrl, failureReason`. `videoUrl`, `thumbnailUrl`은 `READY`일 때만 있고, `failureReason`은 `/api/me/clips`에서만 채운다.
 
+### 사용자 API
+| 메서드 | 경로 | 인증 | 설명 |
+| --- | --- | --- | --- |
+| GET | `/api/users/{id}` | 공개 | 프로필 `{id, name, avatarUrl, createdAt, trackCount, clipCount}`. 개수는 `READY`만 센다 |
+| GET | `/api/users/{id}/avatar` | 공개 | 사진(JPEG). 없으면 404. `Cache-Control: immutable` 1년 |
+| GET | `/api/me` | 필요 | 내 프로필(위와 같은 모양) |
+| PATCH | `/api/me` | 필요 | `{name}` 변경. 1~50자, 앞뒤 공백 제거, 중복 허용 |
+| PUT | `/api/me/avatar` | 필요 | multipart `avatar`(jpg, png, webp, 5MB). 사진 교체 |
+| DELETE | `/api/me/avatar` | 필요 | 사진 삭제. 204 |
+
+- 사용자별 트랙과 클립 목록은 `GET /api/tracks?userId=`, `GET /api/clips?userId=`를 쓴다. 이메일은 어디에도 내보내지 않는다.
+- 다른 응답에 들어가는 작성자 정보는 `{id, name, avatarUrl}`이다. `avatarUrl`은 `/api/users/{id}/avatar?v=<버전>`이고 사진이 없으면 `null`이다. 사진이 바뀌면 `v`가 바뀐다.
+- **저장소 키(`*_key`)는 응답에 내보내지 않는다.** 항상 URL로 바꾼다. `ApiContractTest`가 `*Dtos`의 모든 레코드에서 `Key`로 끝나는 필드를 찾아 실패시킨다.
+- **사진은 서버가 다시 만든다.** 가운데 기준 정사각형으로 잘라 256px JPEG로 저장한다. 디코딩으로 진짜 이미지인지 확인되고, EXIF(GPS 포함)는 결과에 남지 않으며, EXIF 방향은 반영된다. 해상도 4천만 화소 초과는 디코딩 전에 거절한다. 새 파일을 먼저 쓰고 DB 키를 바꾼 뒤 옛 파일을 지우므로 중간에 죽어도 옛 사진이 남는다. 소셜 계정의 프로필 사진은 가져오지 않는다(주소를 서버가 내려받으면 내부 주소를 읽게 하는 공격 위험이 있다).
+- 알려진 한계: 투명 PNG는 투명한 부분이 검게 나올 수 있다(배경 합성을 하지 않는다). 트랙 커버는 아직 원본 그대로 저장되어 EXIF가 남는다(다음 단계).
+
 ### 인증 API
 | 메서드 | 경로 | 설명 |
 | --- | --- | --- |
 | POST | `/api/auth/social` | `{provider, token}` → `{accessToken, refreshToken, user}`. provider는 `google`, `kakao` |
 | POST | `/api/auth/refresh` | `{refreshToken}` → 새 토큰. 쓸 때마다 교체 |
 | POST | `/api/auth/logout` | `{refreshToken}` 폐기. 204 |
-| GET | `/api/me` | 내 정보. 로그인 필요 |
+| GET 
 | POST | `/api/auth/dev` | `{name}`으로 로그인. **dev 프로파일에서만 존재** |
 
 접근 규칙: `GET /api/tracks/**`, `GET /api/clips/**`와 `/api/auth/**`는 공개, 나머지는 `Authorization: Bearer <accessToken>`이 필요하다. 인증 실패는 401, 잘못된 요청은 400이고 본문은 `{"message": "..."}`이다.
@@ -199,6 +215,7 @@ common/    예외 처리, PageResponse, Paging
 ## 결정 기록
 - 트랙과 클립 테이블 분리.
 - 영상은 서버에서 H.264 mp4로 변환한다. 처음에는 서버 변환 없이 클라이언트가 썸네일을 뽑는 안이었으나, 아이폰 HEVC가 브라우저에서 재생되지 않을 수 있고 원본이 커서 뒤집었다.
+- 프로필 사진은 서버가 정사각 256px JPEG로 다시 만든다(EXIF 제거, 형식 검증). 응답에는 저장소 키 대신 URL을 낸다.
 - 클립의 길이와 썸네일도 서버가 정한다(트랙의 길이와 파형과 같은 이유).
 - 세로 영상을 강제하지 않는다. 방향은 화면이 처리한다.
 - 소리가 없는 영상은 거절한다. 노래 영상이 목적이라서다.

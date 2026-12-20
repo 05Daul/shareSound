@@ -19,6 +19,8 @@ public interface TrackRepository extends JpaRepository<Track, Long> {
     Page<Track> findByStatus(TrackStatus status, Pageable pageable);
 
     @EntityGraph(attributePaths = "user")
+    long countByUserIdAndStatus(Long userId, TrackStatus status);
+
     Page<Track> findByUserIdAndStatus(Long userId, TrackStatus status, Pageable pageable);
 
     @EntityGraph(attributePaths = "user")

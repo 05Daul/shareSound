@@ -8,6 +8,7 @@ web, mobile은 아직 없다. 모듈을 만들 때 아래 명령어를 실제 �
 - 백엔드 테스트: `cd backend && ./gradlew test`
 - 웹 실행: `cd web && npm run dev`
 - 앱 실행: `cd mobile && npm start`
+- 훅 켜기(클론마다 한 번): `git config core.hooksPath .githooks`. 커밋 전에 비밀값, `.env`, 비밀키 파일, 업로드 저장소 파일을 막는다. 의도한 자리표시값은 줄 끝에 `secret-ok`.
 - 프론트 린트/타입체크: `npm run lint && npm run typecheck` (web, mobile 각각)
 
 ## 구조
@@ -46,6 +47,7 @@ web, mobile은 아직 없다. 모듈을 만들 때 아래 명령어를 실제 �
 - API 계약(요청/응답 모양)을 바꾸면 백엔드와 웹, 앱을 같은 작업에서 함께 맞춘다.
 - DB 스키마를 바꿀 때는 기존 마이그레이션을 고치지 않고 새 `V<번호>__*.sql`을 추가한다.
 - 프론트는 TypeScript만 쓰고 `any`를 쓰지 않는다.
+- 저장소 키(`*_key`)는 API 응답에 내보내지 않고 URL로 바꾼다. 엔티티 getter를 응답 필드에 그대로 복사하지 않는다(`avatarKey` 노출 이력, `ApiContractTest`가 막는다).
 - 실수 이력이 생기면 이 항목에 한두 줄로 추가한다.
 
 ## 완료 기준

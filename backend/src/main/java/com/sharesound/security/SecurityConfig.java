@@ -35,7 +35,7 @@ public class SecurityConfig {
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(a -> a
                         .requestMatchers("/api/auth/**").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/tracks/**", "/api/clips/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/tracks/**", "/api/clips/**", "/api/users/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/tracks/*/play", "/api/clips/*/view").permitAll()
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(o -> o.jwt(Customizer.withDefaults()))

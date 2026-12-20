@@ -1,6 +1,6 @@
 package com.sharesound.clip;
 
-import com.sharesound.auth.AuthDtos.UserResponse;
+import com.sharesound.user.UserDtos.UserResponse;
 import com.sharesound.track.TrackStatus;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
