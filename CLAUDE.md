@@ -16,7 +16,7 @@ web, mobile은 아직 없다. 모듈을 만들 때 아래 명령어를 실제 �
 
 ## 구조
 - `backend/`: Java 21 + Spring Boot API 서버. 기능별 패키지(`user/`, `auth/`, `track/`, `clip/`, `storage/`)와 공용 패키지(`media/` ffmpeg 실행, `worker/` 처리 큐, `common/`). 스키마는 Flyway(`db/migration`)로만 바꾼다.
-- `web/`: 웹 프론트 (TypeScript, Next.js). 읽기 화면, 로그인, 업로드와 처리 상태까지 구현
+- `web/`: 웹 프론트 (TypeScript, Next.js). 읽기 화면, 로그인, 업로드와 처리 상태, 프로필 수정까지 구현
 - `mobile/`: 앱 프론트 (TypeScript, React Native Expo). 계획
 - 상세 아키텍처: @docs/architecture.md
 - 웹과 앱이 공유하는 API 타입은 한 곳에서 관리하고 중복 정의하지 않는다. 원본은 `docs/openapi.json`(백엔드 코드에서 생성, 테스트가 일치를 확인)이고, 프론트 타입은 여기서 생성한다.

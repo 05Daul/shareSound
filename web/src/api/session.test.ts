@@ -159,4 +159,28 @@ describe("session", () => {
     expect(await session.refresh()).toBe(false);
     expect(session.getState()).toEqual({ status: "signedOut" });
   });
+
+  it("setUser는 로그인 상태의 사용자만 바꾸고 토큰은 그대로 둔다", async () => {
+    const w = world();
+    const { session, api } = tab(w, sharedLock());
+    await session.refresh();
+    let notified = 0;
+    session.subscribe(() => notified++);
+
+    session.setUser({ id: 1, name: "새 이름", avatarUrl: "/api/users/1/avatar?v=b" });
+
+    expect(session.getState()).toEqual({ status: "signedIn", user: { id: 1, name: "새 이름", avatarUrl: "/api/users/1/avatar?v=b" } });
+    expect(notified).toBe(1);
+    expect((await api.GET("/api/me")).response.status).toBe(200);
+    expect(w.stats.refreshes).toBe(1);
+  });
+
+  it("로그아웃 상태에서는 setUser가 로그인시키지 않는다", async () => {
+    const w = world();
+    const { session } = tab(w, sharedLock());
+    await session.refresh();
+    await session.signOut();
+    session.setUser(user);
+    expect(session.getState()).toEqual({ status: "signedOut" });
+  });
 });

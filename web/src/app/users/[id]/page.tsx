@@ -4,6 +4,7 @@ import { getProfile } from "@/api/queries";
 import { MediaBrowser, parseTab } from "@/components/MediaBrowser";
 import { Page } from "@/components/Page";
 import { Avatar } from "@/components/ui/Avatar";
+import { OwnProfileLink } from "@/components/user/OwnProfileLink";
 import { formatCount, parseId } from "@/lib/format";
 import styles from "./page.module.css";
 
@@ -40,6 +41,7 @@ export default async function UserPage({ params, searchParams }: Props) {
           <p className={styles.stats}>
             트랙 {formatCount(profile.trackCount)} · 클립 {formatCount(profile.clipCount)}
           </p>
+          <OwnProfileLink userId={profile.id} />
         </div>
       </div>
       <MediaBrowser basePath={`/users/${profile.id}`} active={parseTab(tab)} userId={profile.id} />
