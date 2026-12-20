@@ -66,11 +66,12 @@ class FfmpegImageProcessorTest {
                 "-of", "default=noprint_wrappers=1:nokey=1", file.toString()).text().trim();
     }
 
-    /** 결과를 256x256 rgb로 풀어 (x, y) 픽셀의 {r,g,b}를 읽는다. */
+    /** 결과를 rgb로 풀어 (x, y) 픽셀의 {r,g,b}를 읽는다. */
     private int[] pixel(Path jpg, int x, int y) {
+        int width = Integer.parseInt(probe(jpg, "width"));
         Result r = run("ffmpeg", "-v", "error", "-i", jpg.toString(), "-f", "rawvideo", "-pix_fmt", "rgb24", "-");
         assertThat(r.exit).isZero();
-        int i = (y * 256 + x) * 3;
+        int i = (y * width + x) * 3;
         return new int[]{r.out[i] & 0xFF, r.out[i + 1] & 0xFF, r.out[i + 2] & 0xFF};
     }
 
@@ -230,6 +231,51 @@ class FfmpegImageProcessorTest {
         Path out = cover(source, UploadFormat.JPG);
         assertThat(size(out)).as("방향이 반영되어 세로가 된다").isEqualTo("300x600");
         assertThat(hasApp1(Files.readAllBytes(out))).as("EXIF 없음").isFalse();
+    }
+
+    /** 화면의 아바타 자리 색(web tokens.css의 --color-panel, #171b23). */
+    private static final int[] BACKGROUND = {0x17, 0x1b, 0x23};
+    /** 알파 127인 흰색을 배경색에 섞은 값. */
+    private static final int[] HALF_WHITE = java.util.Arrays.stream(BACKGROUND).map(c -> c + (255 - c) * 127 / 255).toArray();
+
+    private static void assertNear(int[] actual, int[] expected, String what) {
+        for (int c = 0; c < 3; c++) {
+            assertThat(actual[c]).as(what + " 채널 " + c + " 실제 " + java.util.Arrays.toString(actual))
+                    .isBetween(expected[c] - 8, expected[c] + 8);
+        }
+    }
+
+    @Test
+    void 투명한_부분은_배경색에_합성되고_반투명은_섞인다() {
+        // 왼쪽 절반은 완전 투명(숨은 색은 검정), 오른쪽 절반은 알파 127인 흰색
+        Path in = dir.resolve("alpha.png");
+        Result r = run("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=black@0.0:s=150x300:d=1,format=rgba",
+                "-f", "lavfi", "-i", "color=c=white@0.5:s=150x300:d=1,format=rgba", "-filter_complex", "hstack",
+                "-frames:v", "1", in.toString());
+        assertThat(r.exit).as(r.text()).isZero();
+
+        Path avatar = convert(in, UploadFormat.PNG); // 256x256
+        assertNear(pixel(avatar, 40, 128), BACKGROUND, "아바타 투명 부분");
+        assertNear(pixel(avatar, 215, 128), HALF_WHITE, "아바타 반투명 부분");
+
+        Path cover = cover(in, UploadFormat.PNG); // 300x300 그대로
+        assertNear(pixel(cover, 40, 150), BACKGROUND, "커버 투명 부분");
+        assertNear(pixel(cover, 260, 150), HALF_WHITE, "커버 반투명 부분");
+    }
+
+    /** 손으로 만든 16x16 무손실 webp. 왼쪽 절반은 완전 투명(숨은 색 검정), 오른쪽 절반은 알파 127인 흰색. */
+    private static final String ALPHA_WEBP = "UklGRpwAAABXRUJQVlA4TJAAAAAvD8ADEDjA/wH+D/B/gL8AAAAA+P///wcAAAD4////BwAAAPj///8H"
+            + "AAAA+P///wcAAAD4////BwAAAPj///8HAAAA+P///wcAAAD4////BwAAAPj///8HAAAA+P///wcAAAD4////BwAAAPj///8HAAAA+P///wcA"
+            + "AAD4////BwAAAPj///8HAAAA+P///wc=";
+
+    @Test
+    void 알파가_있는_webp도_배경색에_합성된다() throws IOException {
+        Path in = dir.resolve("alpha.webp");
+        Files.write(in, java.util.Base64.getDecoder().decode(ALPHA_WEBP));
+
+        Path out = convert(in, UploadFormat.WEBP);
+        assertNear(pixel(out, 40, 128), BACKGROUND, "투명 부분");
+        assertNear(pixel(out, 215, 128), HALF_WHITE, "반투명 부분");
     }
 
     @Test
