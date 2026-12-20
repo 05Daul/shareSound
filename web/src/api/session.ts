@@ -24,6 +24,8 @@ export type Session = {
   signOut: () => Promise<void>;
   /** openapi-fetch의 fetch 자리에 넣는다. 토큰을 붙이고, 401이면 한 번 갱신한 뒤 다시 보낸다. */
   fetch: (request: Request) => Promise<Response>;
+  /** fetch를 거치지 않는 요청(업로드 XHR)에 붙일 현재 액세스 토큰. 진행 중인 갱신이 있으면 기다린다. */
+  token: () => Promise<string | null>;
 };
 
 const browserLock: Lock = async <T,>(run: () => Promise<T>): Promise<T> => {
@@ -122,6 +124,10 @@ export function createSession({
       const first = await send(request, accessToken);
       if (first.status !== 401) return first;
       return (await refresh()) ? send(retry, accessToken) : first;
+    },
+    async token() {
+      if (refreshing) await refreshing;
+      return accessToken;
     },
   };
 }

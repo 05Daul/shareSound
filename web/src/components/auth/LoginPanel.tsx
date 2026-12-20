@@ -21,7 +21,8 @@ const PROVIDERS = [
   { key: "kakao", label: "카카오로 계속하기" },
 ] as const;
 
-export function LoginPanel({ options }: { options: LoginOptions }) {
+/** next는 로그인 뒤 돌아갈 같은 출처의 경로다(page가 safeNext로 거른 값). */
+export function LoginPanel({ options, next = "/" }: { options: LoginOptions; next?: string }) {
   const { state, session } = useAuth();
   const router = useRouter();
   const [name, setName] = useState("");
@@ -35,7 +36,7 @@ export function LoginPanel({ options }: { options: LoginOptions }) {
     const failure = await session.signInDev(name);
     setPending(false);
     if (failure) setError(failure);
-    else router.replace("/");
+    else router.replace(next);
   }
 
   if (state.status === "signedIn") return <Notice role="status">{state.user.name} 님으로 로그인했습니다.</Notice>;

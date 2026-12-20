@@ -16,7 +16,7 @@ web, mobile은 아직 없다. 모듈을 만들 때 아래 명령어를 실제 �
 
 ## 구조
 - `backend/`: Java 21 + Spring Boot API 서버. 기능별 패키지(`user/`, `auth/`, `track/`, `clip/`, `storage/`)와 공용 패키지(`media/` ffmpeg 실행, `worker/` 처리 큐, `common/`). 스키마는 Flyway(`db/migration`)로만 바꾼다.
-- `web/`: 웹 프론트 (TypeScript, Next.js). 1단계(읽기 전용 화면)까지 구현
+- `web/`: 웹 프론트 (TypeScript, Next.js). 읽기 화면, 로그인, 업로드와 처리 상태까지 구현
 - `mobile/`: 앱 프론트 (TypeScript, React Native Expo). 계획
 - 상세 아키텍처: @docs/architecture.md
 - 웹과 앱이 공유하는 API 타입은 한 곳에서 관리하고 중복 정의하지 않는다. 원본은 `docs/openapi.json`(백엔드 코드에서 생성, 테스트가 일치를 확인)이고, 프론트 타입은 여기서 생성한다.
@@ -34,6 +34,7 @@ web, mobile은 아직 없다. 모듈을 만들 때 아래 명령어를 실제 �
 - 소셜 로그인(Google, Kakao) 후 서버가 JWT를 발급한다. 자세한 흐름은 @docs/architecture.md.
 - 운영 환경변수: `JWT_SECRET`, `GOOGLE_CLIENT_ID`, `KAKAO_APP_ID`. 값은 코드나 저장소에 넣지 않는다.
 - `dev` 프로파일은 운영에서 켜지 않는다. 개발용 로그인(`/api/auth/dev`)은 인증 없이 사용자를 만든다.
+- 웹 환경변수 `NEXT_PUBLIC_API_ORIGIN`: 브라우저가 업로드를 바로 보낼 백엔드 출처(기본 `http://localhost:8080`). 빌드 때 정해지고, 백엔드 `CORS_ALLOWED_ORIGINS`에 웹 출처가 있어야 한다.
 - 웹 환경변수 `DEV_LOGIN=true`일 때만 웹의 개발용 로그인(`/login` 버튼, `/auth/dev` 중계)이 열린다. 기본 꺼짐, 운영에서는 켜지 않는다.
 
 ## 업로드

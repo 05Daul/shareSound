@@ -5,7 +5,7 @@ import type { NextConfig } from "next";
 const backendUrl = process.env.BACKEND_URL ?? "http://localhost:8080";
 
 const config: NextConfig = {
-  // 이미지는 백엔드가 이미 줄여서(프로필 256px, 커버 1024px, 썸네일 360px) 내려준다.
+  // 이미지는 백엔드가 이미 줄여서(프로필 256px, 커버 1024px, 썸네일 짧은 변 540px) 내려준다.
   images: { unoptimized: true },
   async rewrites() {
     // /api/auth/*는 넘기지 않는다(404). 로그인은 웹 서버의 /auth/*가 쿠키로 중계하고, 브라우저가 리프레시 토큰을

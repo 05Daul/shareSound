@@ -1,4 +1,5 @@
-import type { ButtonHTMLAttributes } from "react";
+import Link from "next/link";
+import type { ButtonHTMLAttributes, ComponentProps } from "react";
 import type { Kind } from "./Chip";
 import styles from "./Button.module.css";
 
@@ -18,4 +19,9 @@ export function Button({ kind = "audio", variant = "solid", className, ...rest }
       data-variant={variant}
     />
   );
+}
+
+/** 버튼 모양의 링크. 다른 화면으로 가는 주요 동작("이 곡 부르기")에 쓴다. */
+export function ButtonLink({ kind = "audio", variant = "solid", className, ...rest }: ComponentProps<typeof Link> & { kind?: Kind; variant?: "solid" | "quiet" }) {
+  return <Link {...rest} className={[styles.button, styles.link, className].filter(Boolean).join(" ")} data-kind={kind} data-variant={variant} />;
 }
