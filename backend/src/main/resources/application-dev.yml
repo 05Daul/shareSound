@@ -2,3 +2,6 @@
 sharesound:
   jwt:
     secret: dev-only-secret-change-me-0123456789abcdef
+springdoc:
+  api-docs:
+    enabled: true

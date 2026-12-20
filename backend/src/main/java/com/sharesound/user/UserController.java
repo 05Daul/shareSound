@@ -1,5 +1,8 @@
 package com.sharesound.user;
 
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import com.sharesound.user.UserDtos.ProfileResponse;
 import com.sharesound.user.UserDtos.RenameRequest;
 import jakarta.validation.Valid;
@@ -28,6 +31,7 @@ public class UserController {
     }
 
     /** 주소의 v가 사진마다 달라서 오래 캐시해도 된다. */
+    @ApiResponse(responseCode = "200", description = "파일. Range 요청이면 206", content = {@Content(mediaType = "image/jpeg", schema = @Schema(type = "string", format = "binary"))})
     @GetMapping("/api/users/{id}/avatar")
     ResponseEntity<Resource> avatar(@PathVariable Long id) {
         var file = service.avatar(id);

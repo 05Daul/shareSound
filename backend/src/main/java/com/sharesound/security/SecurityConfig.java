@@ -35,6 +35,8 @@ public class SecurityConfig {
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(a -> a
                         .requestMatchers("/api/auth/**").permitAll()
+                        // 스펙은 설정(springdoc.api-docs.enabled)으로 열고 닫는다. 닫혀 있으면 이 경로를 처리하는 곳이 없어 열리지 않는다.
+                        .requestMatchers(HttpMethod.GET, "/v3/api-docs", "/v3/api-docs/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/tracks/**", "/api/clips/**", "/api/users/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/tracks/*/play", "/api/clips/*/view").permitAll()
                         .anyRequest().authenticated())

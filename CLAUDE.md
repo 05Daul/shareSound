@@ -9,6 +9,7 @@ web, mobile은 아직 없다. 모듈을 만들 때 아래 명령어를 실제 �
 - 웹 실행: `cd web && npm run dev`
 - 앱 실행: `cd mobile && npm start`
 - 훅 켜기(클론마다 한 번): `git config core.hooksPath .githooks`. 커밋 전에 비밀값, `.env`, 비밀키 파일, 업로드 저장소 파일을 막는다. 의도한 자리표시값은 줄 끝에 `secret-ok`.
+- API 스펙 갱신(API 모양을 바꿨을 때): `cd backend && ./gradlew test -Popenapi.update --tests '*OpenApiSpecTest'` 후 `docs/openapi.json`을 함께 커밋한다.
 - 프론트 린트/타입체크: `npm run lint && npm run typecheck` (web, mobile 각각)
 
 ## 구조
@@ -16,7 +17,7 @@ web, mobile은 아직 없다. 모듈을 만들 때 아래 명령어를 실제 �
 - `web/`: 웹 프론트 (TypeScript, Next.js). 계획
 - `mobile/`: 앱 프론트 (TypeScript, React Native Expo). 계획
 - 상세 아키텍처: @docs/architecture.md
-- 웹과 앱이 공유하는 API 타입은 한 곳에서 관리하고 중복 정의하지 않는다.
+- 웹과 앱이 공유하는 API 타입은 한 곳에서 관리하고 중복 정의하지 않는다. 원본은 `docs/openapi.json`(백엔드 코드에서 생성, 테스트가 일치를 확인)이고, 프론트 타입은 여기서 생성한다.
 
 ## 도메인 원칙
 - 트랙과 클립은 별도 모델로 둔다. 재생기, 길이 제한, 처리 방식이 달라서 `type` 컬럼으로 합치지 않는다.
@@ -44,10 +45,11 @@ web, mobile은 아직 없다. 모듈을 만들 때 아래 명령어를 실제 �
 ## 규칙 및 금지 사항
 - `.env` 및 비밀키 파일은 직접 수정하지 않는다.
 - 요청 범위를 벗어난 파일은 수정하지 않는다.
-- API 계약(요청/응답 모양)을 바꾸면 백엔드와 웹, 앱을 같은 작업에서 함께 맞춘다.
+- API 계약(요청/응답 모양)을 바꾸면 백엔드와 웹, 앱을 같은 작업에서 함께 맞추고 `docs/openapi.json`도 갱신한다.
 - DB 스키마를 바꿀 때는 기존 마이그레이션을 고치지 않고 새 `V<번호>__*.sql`을 추가한다.
 - 프론트는 TypeScript만 쓰고 `any`를 쓰지 않는다.
 - 저장소 키(`*_key`)는 API 응답에 내보내지 않고 URL로 바꾼다. 엔티티 getter를 응답 필드에 그대로 복사하지 않는다(`avatarKey` 노출 이력, `ApiContractTest`가 막는다).
+- 응답에 null이 될 수 있는 필드에는 `@Schema(nullable = true)`를 단다. 빠뜨리면 스펙이 필수 필드로 적어 생성된 타입이 틀린다.
 - 실수 이력이 생기면 이 항목에 한두 줄로 추가한다.
 
 ## 완료 기준

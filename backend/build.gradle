@@ -25,6 +25,7 @@ dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-validation'
 	implementation 'org.springframework.boot:spring-boot-starter-webmvc'
 	implementation 'org.flywaydb:flyway-database-postgresql'
+	implementation 'org.springdoc:springdoc-openapi-starter-webmvc-api:3.2.1'
 	testRuntimeOnly 'com.h2database:h2'
 	runtimeOnly 'org.postgresql:postgresql'
 	testImplementation 'org.springframework.boot:spring-boot-starter-data-jpa-test'
@@ -37,6 +38,8 @@ dependencies {
 
 tasks.named('test') {
 	useJUnitPlatform()
+	// 스펙 파일 갱신: ./gradlew test -Popenapi.update --tests '*OpenApiSpecTest'
+	systemProperty 'openapi.update', project.hasProperty('openapi.update') ? 'true' : 'false'
 	// 인메모리 DB는 매번 id가 1부터 시작하므로, 이전 실행이 남긴 파일이 같은 키와 겹치지 않게 비운다.
 	doFirst { delete layout.buildDirectory.dir('test-storage') }
 }
