@@ -1,0 +1,34 @@
+spring:
+  application:
+    name: backend
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:15432/sharesound}
+    username: ${DB_USER:sharesound}
+    password: ${DB_PASSWORD:sharesound}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  servlet:
+    multipart:
+      max-file-size: 200MB
+      max-request-size: 210MB
+
+sharesound:
+  storage:
+    local-root: ${STORAGE_LOCAL_ROOT:./storage}
+  jwt:
+    secret: ${JWT_SECRET}
+    access-ttl: 15m
+    refresh-ttl: 30d
+  auth:
+    google:
+      client-id: ${GOOGLE_CLIENT_ID:}
+    kakao:
+      app-id: ${KAKAO_APP_ID:}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000}
+  upload:
+    max-audio: 100MB
+    max-cover: 5MB
+    max-video: 200MB

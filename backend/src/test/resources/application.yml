@@ -1,0 +1,29 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:sharesound;MODE=PostgreSQL;DB_CLOSE_DELAY=-1
+    username: sa
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: validate
+
+sharesound:
+  storage:
+    local-root: build/test-storage
+  jwt:
+    secret: test-secret-test-secret-test-secret-0123
+    access-ttl: 15m
+    refresh-ttl: 30d
+  auth:
+    google:
+      client-id: test-google-client
+    kakao:
+      app-id: "12345"
+  cors:
+    allowed-origins: http://localhost:3000
+  upload:
+    max-audio: 1MB
+    max-cover: 1KB
+    max-video: 1MB
+  processing:
+    enabled: false

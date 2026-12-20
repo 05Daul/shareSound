@@ -1,0 +1,4 @@
+# 개발 전용 설정. 운영에서는 dev 프로파일을 켜지 않고 JWT_SECRET을 환경변수로 준다.
+sharesound:
+  jwt:
+    secret: dev-only-secret-change-me-0123456789abcdef

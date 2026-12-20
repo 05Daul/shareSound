@@ -1,0 +1,79 @@
+package com.sharesound.clip;
+
+import com.sharesound.clip.ClipDtos.ClipMeta;
+import com.sharesound.clip.ClipDtos.ClipResponse;
+import com.sharesound.common.PageResponse;
+import com.sharesound.track.UploadFiles.StoredFile;
+import jakarta.validation.Valid;
+import org.springframework.core.io.Resource;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+
+@RestController
+public class ClipController {
+    private final ClipService service;
+
+    public ClipController(ClipService service) {
+        this.service = service;
+    }
+
+    @PostMapping(path = "/api/clips", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @ResponseStatus(HttpStatus.CREATED)
+    ClipResponse upload(@AuthenticationPrincipal Jwt jwt,
+                        @Valid @RequestPart(value = "meta", required = false) ClipMeta meta,
+                        @RequestPart("video") MultipartFile video) {
+        return service.upload(Long.valueOf(jwt.getSubject()), meta == null ? new ClipMeta(null, null) : meta, video);
+    }
+
+    @GetMapping("/api/clips")
+    PageResponse<ClipResponse> list(@RequestParam(required = false) Long userId,
+                                    @RequestParam(required = false) Long trackId,
+                                    @RequestParam(defaultValue = "0") int page,
+                                    @RequestParam(defaultValue = "20") int size) {
+        return service.list(userId, trackId, page, size);
+    }
+
+    @GetMapping("/api/me/clips")
+    PageResponse<ClipResponse> mine(@AuthenticationPrincipal Jwt jwt,
+                                    @RequestParam(defaultValue = "0") int page,
+                                    @RequestParam(defaultValue = "20") int size) {
+        return service.mine(Long.valueOf(jwt.getSubject()), page, size);
+    }
+
+    @GetMapping("/api/clips/{id}")
+    ClipResponse get(@PathVariable Long id) {
+        return service.get(id);
+    }
+
+    /** Resource로 돌려주면 Spring이 Range 요청(206)을 처리한다. */
+    @GetMapping("/api/clips/{id}/video")
+    ResponseEntity<Resource> video(@PathVariable Long id) {
+        return file(service.video(id));
+    }
+
+    @GetMapping("/api/clips/{id}/thumbnail")
+    ResponseEntity<Resource> thumbnail(@PathVariable Long id) {
+        return file(service.thumbnail(id));
+    }
+
+    @PostMapping("/api/clips/{id}/view")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void view(@PathVariable Long id) {
+        service.view(id);
+    }
+
+    @DeleteMapping("/api/clips/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void delete(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id) {
+        service.delete(Long.valueOf(jwt.getSubject()), id);
+    }
+
+    private static ResponseEntity<Resource> file(StoredFile file) {
+        return ResponseEntity.ok().contentType(file.format().mediaType()).body(file.resource());
+    }
+}
