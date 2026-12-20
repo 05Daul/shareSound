@@ -1,0 +1,158 @@
+package com.sharesound.clip;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.sharesound.clip.processing.ClipProcessor;
+import com.sharesound.storage.FileStorage;
+import com.sharesound.track.TrackStatus;
+import com.sharesound.user.User;
+import com.sharesound.user.UserRepository;
+import com.sharesound.worker.ProcessingWorker;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.time.Instant;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+/** 클립 처리 상태 전이를 가짜 영상 처리기로 시험한다. TrackProcessingTest와 같은 규칙이다. */
+@SpringBootTest
+@Import(FakeVideoConfig.class)
+class ClipProcessingTest {
+    @Autowired ClipRepository clips;
+    @Autowired UserRepository users;
+    @Autowired FileStorage storage;
+    @Autowired ClipProcessor processor;
+    @Autowired ProcessingWorker worker;
+    @Autowired FakeVideoProcessor fake;
+    @Autowired JdbcTemplate jdbc;
+
+    private User user;
+
+    @BeforeEach
+    void setUp() {
+        fake.reset();
+        user = users.save(new User("clip-worker-" + UUID.randomUUID()));
+    }
+
+    private Clip newClip() throws IOException {
+        String key = "clips/video/" + UUID.randomUUID() + ".mov";
+        storage.put(key, new ByteArrayInputStream("source".getBytes()));
+        return clips.save(new Clip(user, null, "c", key, 10));
+    }
+
+    private Clip reload(Clip c) {
+        return clips.findById(c.getId()).orElseThrow();
+    }
+
+    @Test
+    void 처리가_끝나면_변환본과_썸네일이_생기고_원본은_지워진다() throws Exception {
+        Clip c = newClip();
+        String sourceKey = c.getVideoKey();
+
+        processor.process(c.getId());
+
+        Clip done = reload(c);
+        assertThat(done.getStatus()).isEqualTo(TrackStatus.READY);
+        assertThat(done.getVideoKey()).isEqualTo("clips/video/derived/" + c.getId() + ".mp4");
+        assertThat(done.getThumbKey()).isEqualTo("clips/thumb/" + c.getId() + ".jpg");
+        assertThat(storage.load(done.getVideoKey()).exists()).isTrue();
+        assertThat(storage.load(done.getThumbKey()).exists()).isTrue();
+        assertThat(storage.load(sourceKey).exists()).isFalse();
+    }
+
+    @Test
+    void 한_번_실패하면_선점이_풀리고_다시_시도해서_성공한다() throws Exception {
+        Clip c = newClip();
+        fake.failures = 1;
+
+        processor.process(c.getId());
+        Clip afterFail = reload(c);
+        assertThat(afterFail.getStatus()).isEqualTo(TrackStatus.PROCESSING);
+        assertThat(afterFail.getAttempts()).isEqualTo(1);
+        assertThat(afterFail.getFailureReason()).contains("가짜 변환 실패");
+
+        processor.process(c.getId());
+        Clip done = reload(c);
+        assertThat(done.getStatus()).isEqualTo(TrackStatus.READY);
+        assertThat(done.getAttempts()).isEqualTo(2);
+        assertThat(done.getFailureReason()).isNull();
+    }
+
+    @Test
+    void 세_번_실패하면_FAILED이고_원본은_남고_결과_파일은_없다() throws Exception {
+        Clip c = newClip();
+        fake.failures = 99;
+
+        for (int i = 0; i < 4; i++) processor.process(c.getId()); // 네 번째는 이미 FAILED라 아무 일도 하지 않는다
+
+        Clip failed = reload(c);
+        assertThat(failed.getStatus()).isEqualTo(TrackStatus.FAILED);
+        assertThat(failed.getAttempts()).isEqualTo(3);
+        assertThat(failed.getFailureReason()).isNotBlank();
+        assertThat(storage.load(failed.getVideoKey()).exists()).isTrue();
+        assertThat(storage.load("clips/video/derived/" + c.getId() + ".mp4").exists()).isFalse();
+        assertThat(storage.load("clips/thumb/" + c.getId() + ".jpg").exists()).isFalse();
+    }
+
+    @Test
+    void 방금_누가_잡은_클립은_건드리지_않고_오래된_선점은_다시_집는다() throws Exception {
+        Clip c = newClip();
+        jdbc.update("update clips set processing_started_at = ? where id = ?",
+                java.sql.Timestamp.from(Instant.now().minusSeconds(60)), c.getId());
+        processor.process(c.getId());
+        assertThat(reload(c).getStatus()).isEqualTo(TrackStatus.PROCESSING);
+        assertThat(reload(c).getAttempts()).isZero();
+
+        jdbc.update("update clips set processing_started_at = ? where id = ?",
+                java.sql.Timestamp.from(Instant.now().minusSeconds(3600)), c.getId());
+        processor.process(c.getId());
+        assertThat(reload(c).getStatus()).isEqualTo(TrackStatus.READY);
+    }
+
+    @Test
+    void 같은_클립은_한_번만_선점된다() throws Exception {
+        Clip c = newClip();
+        Instant now = Instant.now();
+        assertThat(clips.claim(c.getId(), now, now.minusSeconds(1800))).isEqualTo(1);
+        assertThat(clips.claim(c.getId(), now, now.minusSeconds(1800))).isZero();
+    }
+
+    @Test
+    void 이미_끝난_클립을_다시_처리해도_아무_일도_없다() throws Exception {
+        Clip c = newClip();
+        processor.process(c.getId());
+        int attempts = reload(c).getAttempts();
+        processor.process(c.getId());
+        assertThat(reload(c).getAttempts()).isEqualTo(attempts);
+    }
+
+    @Test
+    void 변환하는_사이에_삭제되면_결과_파일을_지운다() throws Exception {
+        Clip c = newClip();
+        fake.onTranscode = () -> clips.deleteById(c.getId());
+
+        processor.process(c.getId());
+
+        assertThat(clips.findById(c.getId())).isEmpty();
+        assertThat(storage.load("clips/video/derived/" + c.getId() + ".mp4").exists()).isFalse();
+        assertThat(storage.load("clips/thumb/" + c.getId() + ".jpg").exists()).isFalse();
+    }
+
+    @Test
+    void 워커는_클립을_동시_처리_수만큼_집는다() throws Exception {
+        jdbc.update("update clips set status = 'FAILED' where status = 'PROCESSING'");
+        Clip a = newClip();
+        Clip b = newClip();
+
+        assertThat(worker.runClipsOnce()).isEqualTo(1); // clip-concurrency 기본값 1
+        assertThat(worker.runClipsOnce()).isEqualTo(1);
+        assertThat(worker.runClipsOnce()).isZero();
+        assertThat(reload(a).getStatus()).isEqualTo(TrackStatus.READY);
+        assertThat(reload(b).getStatus()).isEqualTo(TrackStatus.READY);
+    }
+}

@@ -1,0 +1,52 @@
+# shareSound
+음원(트랙)을 올리고 공유하며, 노래 부른 영상(클립)도 올릴 수 있는 웹·앱 서비스. 트랙과 클립은 탭으로 분리해 보여준다.
+
+## 명령어
+web, mobile은 아직 없다. 모듈을 만들 때 아래 명령어를 실제 값으로 갱신한다.
+- DB 실행: `docker compose up -d db` (호스트 포트 15432. 다른 프로젝트와 겹치지 않게 골랐다)
+- 백엔드 실행(개발): `cd backend && SPRING_PROFILES_ACTIVE=dev ./gradlew bootRun` (dev 프로파일이 개발용 JWT 비밀키와 `/api/auth/dev` 로그인을 켠다)
+- 백엔드 테스트: `cd backend && ./gradlew test`
+- 웹 실행: `cd web && npm run dev`
+- 앱 실행: `cd mobile && npm start`
+- 프론트 린트/타입체크: `npm run lint && npm run typecheck` (web, mobile 각각)
+
+## 구조
+- `backend/`: Java 21 + Spring Boot API 서버. 기능별 패키지(`user/`, `auth/`, `track/`, `clip/`, `storage/`)와 공용 패키지(`media/` ffmpeg 실행, `worker/` 처리 큐, `common/`). 스키마는 Flyway(`db/migration`)로만 바꾼다.
+- `web/`: 웹 프론트 (TypeScript, Next.js). 계획
+- `mobile/`: 앱 프론트 (TypeScript, React Native Expo). 계획
+- 상세 아키텍처: @docs/architecture.md
+- 웹과 앱이 공유하는 API 타입은 한 곳에서 관리하고 중복 정의하지 않는다.
+
+## 도메인 원칙
+- 트랙과 클립은 별도 모델로 둔다. 재생기, 길이 제한, 처리 방식이 달라서 `type` 컬럼으로 합치지 않는다.
+- 클립은 `trackId`(부른 곡)를 비워 둘 수 있다. 곡을 지워도 클립은 남는다.
+- UI에서 음원은 청록 파형, 영상은 코랄 세로 포스터로 구분한다.
+
+## MVP 범위
+- 포함: 로그인, 트랙 업로드와 재생, 클립 업로드(최대 60초, 방향은 강제하지 않음), 트랙/클립 탭, 공유 링크
+- 제외: 댓글, 좋아요, 팔로우, 검색, 알림, 추천
+
+## 인증
+- 소셜 로그인(Google, Kakao) 후 서버가 JWT를 발급한다. 자세한 흐름은 @docs/architecture.md.
+- 운영 환경변수: `JWT_SECRET`, `GOOGLE_CLIENT_ID`, `KAKAO_APP_ID`. 값은 코드나 저장소에 넣지 않는다.
+- `dev` 프로파일은 운영에서 켜지 않는다. 개발용 로그인(`/api/auth/dev`)은 인증 없이 사용자를 만든다.
+
+## 업로드
+- 클립 영상은 mp4, mov, webm을 받아 항상 H.264 mp4(최대 720p)로 변환하고 썸네일을 서버가 만든다. 소리 없는 영상, 60초 초과, 4K 초과는 거절한다. 처리 방식은 트랙과 같다(`PROCESSING`으로 시작, 공개 목록은 `READY`만).
+- 업로드한 음원은 `PROCESSING`으로 시작하고 워커가 변환과 파형 계산 뒤 `READY`로 바꾼다. wav는 m4a(AAC)로 바뀌고 원본은 지워진다. 공개 목록은 `READY`만 보여준다. 길이와 파형은 서버가 정한다.
+- 로컬에 `ffmpeg`와 `ffprobe`가 필요하다(`brew install ffmpeg`). 없으면 업로드가 503이고, 실제 ffmpeg 테스트(`FfmpegPipelineTest`, `FfmpegVideoPipelineTest`, `FfmpegClipEndToEndTest`)는 건너뛴다.
+- 트랙과 클립의 상태를 바꾸는 DB 갱신은 모두 조건부(`status = PROCESSING`일 때만)로 쓴다. 워커는 재실행과 동시 실행에도 안전해야 한다.
+- 변환 비교: `scripts/compare-audio.sh <wav>`.
+- 트랙 음원은 mp3, wav, m4a. 커버는 jpg, png, webp. 형식은 확장자와 파일 앞부분을 모두 확인한다.
+- 저장 키의 확장자는 사용자가 준 이름이 아니라 확인된 형식에서 정한다. 클라이언트의 Content-Type은 믿지 않는다.
+
+## 규칙 및 금지 사항
+- `.env` 및 비밀키 파일은 직접 수정하지 않는다.
+- 요청 범위를 벗어난 파일은 수정하지 않는다.
+- API 계약(요청/응답 모양)을 바꾸면 백엔드와 웹, 앱을 같은 작업에서 함께 맞춘다.
+- DB 스키마를 바꿀 때는 기존 마이그레이션을 고치지 않고 새 `V<번호>__*.sql`을 추가한다.
+- 프론트는 TypeScript만 쓰고 `any`를 쓰지 않는다.
+- 실수 이력이 생기면 이 항목에 한두 줄로 추가한다.
+
+## 완료 기준
+- 관련 테스트/검증을 실행하고, 수정한 파일과 결과를 한국어로 요약한다.
