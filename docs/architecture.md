@@ -166,6 +166,23 @@ Next.js(App Router), TypeScript strict, `any` 금지(ESLint). 패키지는 정�
 - **처리 상태**: 업로드가 끝나면 `/me/uploads`로 간다. `/api/me/tracks`, `/api/me/clips`(최근 50개, 실패 사유 포함)를 보여 주고, `PROCESSING`이 있으면 3초마다 다시 가져오며 모두 끝나면 멈춘다. 탭이 숨겨진 동안에는 가져오지 않는다.
 - 알려진 한계: 개발용 로그인만 실제로 동작한다. 프로필 수정은 아직 없다. 업로드는 이어 올리기를 하지 않아 끊기면 처음부터 다시 보낸다. 401 뒤 재시도도 파일 전체를 다시 보낸다. 영상 길이(60초)와 소리 유무는 서버만 확인한다. 브라우저 확인은 헤드리스 Chrome으로 했고 실제 기기에서는 해 보지 않았다.
 
+### 환경변수(웹)
+웹은 환경변수를 `web/src/lib/env.ts`에서만 읽는다. 이 표는 그 파일의 `ENV_VARS`와 같아야 하고, `env.test.ts`가 이름, 범위, 기본값을 비교한다. 다른 파일에서 `process.env`를 읽으면 테스트가 실패한다.
+값은 실행 환경에서 넣는다. `.env` 관련 파일은 커밋하지 않는다.
+
+- `server`: 웹 서버에서만 읽고 요청 때 읽는다. 같은 빌드를 값만 바꿔 띄울 수 있다.
+- `public`: 브라우저 코드에 빌드 때 박힌다(`NEXT_PUBLIC_`). 바꾸면 다시 빌드한다. 비밀값을 두지 않는다.
+
+| 이름 | 범위 | 기본값 | 설명 |
+| --- | --- | --- | --- |
+| `BACKEND_URL` | server | `http://localhost:8080` | 웹 서버가 부르는 백엔드 주소. `/api/*` 중계와 서버 렌더링에 쓴다 |
+| `SITE_URL` | server | `http://localhost:3000` | 공유 미리보기(`og:`)의 절대 주소 기준 |
+| `DEV_LOGIN` | server | `false` | `true`일 때만 개발용 로그인을 보이고 중계한다. 운영에서는 켜지 않는다 |
+| `GOOGLE_CLIENT_ID` | server | `(비어 있음)` | 있으면 Google 로그인 버튼을 준비 중으로 표시한다(SDK 미연동) |
+| `KAKAO_JS_KEY` | server | `(비어 있음)` | 있으면 카카오 로그인 버튼을 준비 중으로 표시한다(SDK 미연동) |
+| `NODE_ENV` | server | `(Next가 정함)` | `production`이면 리프레시 쿠키에 Secure를 붙인다 |
+| `NEXT_PUBLIC_API_ORIGIN` | public | `http://localhost:8080` | 브라우저가 업로드를 직접 보내는 백엔드 출처. 백엔드 `CORS_ALLOWED_ORIGINS`와 맞춘다 |
+
 ## 화면 구조
 트랙/클립 탭으로 나눈다(A안). 음원은 청록 파형, 영상은 코랄 세로 포스터로 구분한다.
 
