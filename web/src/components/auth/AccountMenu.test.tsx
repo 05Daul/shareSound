@@ -26,6 +26,7 @@ describe("AccountMenu와 AuthProvider", () => {
     const fetch = stubFetch(() => Response.json({ accessToken: "a", user }));
     renderMenu(false);
     expect(screen.getByRole("link", { name: "로그인" })).toHaveAttribute("href", "/login");
+    expect(screen.queryByRole("link", { name: "올리기" })).toBeNull();
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -36,6 +37,7 @@ describe("AccountMenu와 AuthProvider", () => {
 
     expect(await screen.findByRole("link", { name: "다울 프로필" })).toHaveAttribute("href", "/users/3");
     expect(screen.getByRole("button", { name: "로그아웃" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "올리기" })).toHaveAttribute("href", "/upload");
     expect(fetch.mock.calls.filter(([url]) => url === "/auth/refresh")).toHaveLength(1);
   });
 

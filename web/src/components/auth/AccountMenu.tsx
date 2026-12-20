@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { useAuth } from "./AuthProvider";
 import styles from "./AccountMenu.module.css";
 
-/** 헤더 오른쪽의 로그인 상태. 로그아웃 상태면 "로그인", 로그인 상태면 사진과 로그아웃. */
+/** 헤더 오른쪽의 로그인 상태. 로그아웃 상태면 "로그인", 로그인 상태면 올리기, 사진, 로그아웃. */
 export function AccountMenu() {
   const { state, session } = useAuth();
 
@@ -21,6 +21,9 @@ export function AccountMenu() {
   const { user } = state;
   return (
     <span className={styles.menu}>
+      <Link href="/upload" className={styles.upload}>
+        올리기
+      </Link>
       <Link href={`/users/${user.id}`} className={styles.profile} aria-label={`${user.name} 프로필`}>
         <Avatar src={user.avatarUrl} name={user.name} size="sm" />
       </Link>

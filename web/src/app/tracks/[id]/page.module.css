@@ -21,3 +21,7 @@
   font-size: var(--text-sm);
   color: var(--color-muted);
 }
+
+.sing {
+  align-self: flex-start;
+}

@@ -5,6 +5,7 @@ import { getTrack, listClips } from "@/api/queries";
 import { ClipGrid, ClipPoster } from "@/components/clip/ClipPoster";
 import { Page, Section } from "@/components/Page";
 import { AudioPlayer } from "@/components/track/AudioPlayer";
+import { ButtonLink } from "@/components/ui/Button";
 import { Cover } from "@/components/ui/Cover";
 import { Notice } from "@/components/ui/Notice";
 import { Waveform } from "@/components/ui/Waveform";
@@ -59,7 +60,13 @@ export default async function TrackPage({ params }: Props) {
       </div>
 
       {track.audioUrl ? (
-        <AudioPlayer trackId={track.id} src={track.audioUrl} bars={track.waveform} durationSec={track.durationSec} title={track.title} />
+        <>
+          <AudioPlayer trackId={track.id} src={track.audioUrl} bars={track.waveform} durationSec={track.durationSec} title={track.title} />
+          {/* 클립은 완료된 곡만 부른 곡으로 고를 수 있다(백엔드 400). 로그인은 올리기 화면이 요구한다. */}
+          <ButtonLink href={`/upload?tab=clips&trackId=${track.id}`} kind="video" className={styles.sing}>
+            이 곡 부르기
+          </ButtonLink>
+        </>
       ) : (
         <>
           <Waveform bars={[]} label="처리 중인 트랙의 파형" />

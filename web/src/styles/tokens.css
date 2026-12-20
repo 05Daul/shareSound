@@ -69,6 +69,9 @@
   --wave-gap: 2px;
   --wave-min: 0.12; /* 파형이 0이어도 막대가 보이는 최소 비율 */
 
+  /* 진행률 막대 */
+  --progress-height: 0.5rem;
+
   /* 크기 */
   --cover-sm: 3.5rem;
   --cover-lg: clamp(7rem, 30vw, 11rem);
