@@ -14,8 +14,10 @@ import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
 import io.swagger.v3.oas.models.servers.Server;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.springdoc.core.customizers.OpenApiCustomizer;
 import org.springdoc.core.customizers.OperationCustomizer;
@@ -61,23 +63,49 @@ public class OpenApiConfig {
             Map<String, Schema> error = ModelConverters.getInstance().readAll(ErrorResponse.class);
             error.forEach(components::addSchemas);
 
-            makeRequiredUnlessNullable(components);
+            makeRequired(openApi);
             openApi.getPaths().values().forEach(item -> item.readOperations().forEach(this::fixResponses));
         };
     }
 
-    /** null이 될 수 있다고 표시하지 않은 필드는 항상 있는 필드다. 그래야 생성된 타입이 필드를 선택으로 만들지 않는다. */
+    /**
+     * 응답의 필드는 서버가 항상 내려보내므로 모두 필수다. null이 될 수 있는 필드는 "필수이면서 null 가능"이라
+     * 생성된 타입이 {@code string | null}이 된다. 요청의 필드는 null 가능 표시가 있으면 보내지 않아도 되는 선택이다.
+     */
     @SuppressWarnings({"rawtypes", "unchecked"})
-    private static void makeRequiredUnlessNullable(Components components) {
-        components.getSchemas().values().forEach(schema -> {
+    private static void makeRequired(OpenAPI openApi) {
+        Set<String> requests = requestSchemaNames(openApi);
+        openApi.getComponents().getSchemas().forEach((name, schema) -> {
             Map<String, Schema> props = schema.getProperties();
             if (props == null) return;
             List<String> required = props.entrySet().stream()
-                    .filter(e -> !isNullable(e.getValue()))
+                    .filter(e -> !requests.contains(name) || !isNullable(e.getValue()))
                     .map(Map.Entry::getKey)
                     .collect(Collectors.toCollection(ArrayList::new));
             schema.setRequired(required.isEmpty() ? null : required);
         });
+    }
+
+    /** 요청 본문(multipart의 파트 포함)에서 참조하는 스키마 이름. */
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private static Set<String> requestSchemaNames(OpenAPI openApi) {
+        Set<String> names = new HashSet<>();
+        openApi.getPaths().values().forEach(item -> item.readOperations().forEach(op -> {
+            if (op.getRequestBody() == null || op.getRequestBody().getContent() == null) return;
+            op.getRequestBody().getContent().values().forEach(media -> {
+                Schema body = media.getSchema();
+                if (body == null) return;
+                addRef(names, body);
+                if (body.getProperties() != null) ((Map<String, Schema>) body.getProperties()).values().forEach(p -> addRef(names, p));
+            });
+        }));
+        return names;
+    }
+
+    @SuppressWarnings("rawtypes")
+    private static void addRef(Set<String> names, Schema schema) {
+        String ref = schema.get$ref();
+        if (ref != null) names.add(ref.substring(ref.lastIndexOf('/') + 1));
     }
 
     @SuppressWarnings("rawtypes")
