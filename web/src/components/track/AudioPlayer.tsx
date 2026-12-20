@@ -1,17 +1,18 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { api } from "@/api/client";
+import { useAuth } from "@/components/auth/AuthProvider";
 import { Waveform } from "@/components/ui/Waveform";
 import { formatDuration } from "@/lib/format";
+import { usePlayCount } from "@/lib/usePlayCount";
 import styles from "./AudioPlayer.module.css";
 
 type Props = { trackId: number; src: string; bars: number[]; durationSec: number; title: string };
 
-/** 재생 버튼, 파형(재생 위치까지 진하게), 시간. 파형 위의 슬라이더로 위치를 옮긴다. 처음 재생할 때 재생 수를 올린다. */
+/** 재생 버튼, 파형(재생 위치까지 진하게), 시간. 파형 위의 슬라이더로 위치를 옮긴다. 5초 이상 들으면 재생 수를 올린다. */
 export function AudioPlayer({ trackId, src, bars, durationSec, title }: Props) {
   const audio = useRef<HTMLAudioElement>(null);
-  const counted = useRef(false);
+  const { api } = useAuth();
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(durationSec);
@@ -23,12 +24,8 @@ export function AudioPlayer({ trackId, src, bars, durationSec, title }: Props) {
     else el.pause();
   }
 
-  function onPlay() {
-    setPlaying(true);
-    if (counted.current) return;
-    counted.current = true;
-    void api.POST("/api/tracks/{id}/play", { params: { path: { id: trackId } } }); // 실패해도 재생에는 영향이 없다
-  }
+  // 로그인했으면 토큰을 붙여 사용자 기준으로, 아니면 익명 쿠키 기준으로 센다. 실패해도 재생에는 영향이 없다.
+  usePlayCount(audio, () => void api.POST("/api/tracks/{id}/play", { params: { path: { id: trackId } } }).catch(() => undefined));
 
   return (
     <div className={styles.player} data-kind="audio">
@@ -36,7 +33,7 @@ export function AudioPlayer({ trackId, src, bars, durationSec, title }: Props) {
         ref={audio}
         src={src}
         preload="metadata"
-        onPlay={onPlay}
+        onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
         onEnded={() => setPlaying(false)}
         onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}

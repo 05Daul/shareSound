@@ -1,3 +1,14 @@
+server:
+  request:
+    header:
+      forwarded:
+        # X-Forwarded-For는 신뢰하는 중계(internal-proxies)가 보낸 것만 믿는다. 나머지 출처가 보낸 값은 무시한다.
+        strategy: web-server
+  tomcat:
+    remoteip:
+      # 운영에서는 백엔드 바로 앞의 중계(웹 서버, 로드 밸런서) 주소로 바꾼다. 쉼표로 나눈 CIDR 목록.
+      internal-proxies: ${TRUSTED_PROXIES:127.0.0.0/8, ::1/128}
+
 spring:
   application:
     name: backend
@@ -28,6 +39,9 @@ sharesound:
       app-id: ${KAKAO_APP_ID:}
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000}
+  play-count:
+    # 익명 보는 사람 쿠키에 Secure를 붙인다. 개발(http)에서만 끈다.
+    secure-cookie: true
   upload:
     max-audio: 100MB
     max-cover: 5MB

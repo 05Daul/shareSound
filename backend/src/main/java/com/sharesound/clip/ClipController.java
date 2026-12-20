@@ -7,6 +7,9 @@ import com.sharesound.clip.ClipDtos.ClipMeta;
 import com.sharesound.clip.ClipDtos.ClipResponse;
 import com.sharesound.common.PageResponse;
 import com.sharesound.track.UploadFiles.StoredFile;
+import com.sharesound.playcount.PlayViewers;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpStatus;
@@ -20,9 +23,11 @@ import org.springframework.web.multipart.MultipartFile;
 @RestController
 public class ClipController {
     private final ClipService service;
+    private final PlayViewers viewers;
 
-    public ClipController(ClipService service) {
+    public ClipController(ClipService service, PlayViewers viewers) {
         this.service = service;
+        this.viewers = viewers;
     }
 
     @PostMapping(path = "/api/clips", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -68,8 +73,8 @@ public class ClipController {
 
     @PostMapping("/api/clips/{id}/view")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void view(@PathVariable Long id) {
-        service.view(id);
+    void view(@PathVariable Long id, HttpServletRequest request, HttpServletResponse response) {
+        service.view(id, viewers.resolve(request, response));
     }
 
     @DeleteMapping("/api/clips/{id}")
