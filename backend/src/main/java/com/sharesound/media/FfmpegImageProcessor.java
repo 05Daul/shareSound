@@ -11,7 +11,8 @@ import org.springframework.stereotype.Component;
 /** 다른 처리기와 같은 보안 규칙: 쉘 없이 실행, 입력 형식과 디코더 고정, 파일 외 프로토콜 차단, 제한 시간. */
 @Component
 public class FfmpegImageProcessor implements ImageProcessor {
-    static final int AVATAR_SIZE = 256;
+    private static final int AVATAR_SIZE = 256;
+    private static final int COVER_MAX = 1024;
     private static final long MAX_PIXELS = 40_000_000L;
 
     private final ProcessingProperties props;
@@ -23,13 +24,17 @@ public class FfmpegImageProcessor implements ImageProcessor {
     }
 
     @Override
-    public void avatar(Path in, UploadFormat format, Path out) {
+    public void render(Path in, UploadFormat format, Path out, Kind kind) {
         checkSize(in);
-        String crop = "crop=w='min(iw,ih)':h='min(iw,ih)',scale=" + AVATAR_SIZE + ":" + AVATAR_SIZE
-                + ":flags=lanczos,format=yuvj420p";
+        String filter = switch (kind) {
+            case AVATAR -> "crop=w='min(iw,ih)':h='min(iw,ih)',scale=" + AVATAR_SIZE + ":" + AVATAR_SIZE
+                    + ":flags=lanczos,format=yuvj420p";
+            case COVER -> "scale=w='min(" + COVER_MAX + ",iw)':h='min(" + COVER_MAX + ",ih)'"
+                    + ":force_original_aspect_ratio=decrease:flags=lanczos,format=yuvj420p";
+        };
         List<String> cmd = List.of(props.ffmpegPath(), "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
                 "-protocol_whitelist", "file", "-f", "image2", "-pattern_type", "none", "-c:v", decoder(format),
-                "-i", in.toString(), "-frames:v", "1", "-vf", crop, "-map_metadata", "-1", "-q:v", "3",
+                "-i", in.toString(), "-frames:v", "1", "-vf", filter, "-map_metadata", "-1", "-q:v", "3",
                 "-f", "image2", "-update", "1", out.toString());
         try (Run run = runner.start(cmd)) {
             run.process.getInputStream().readAllBytes();

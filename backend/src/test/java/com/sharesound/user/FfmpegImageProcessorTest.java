@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import com.sharesound.media.ImageProcessor;
+import com.sharesound.media.ImageProcessor.Kind;
 import com.sharesound.media.InvalidMediaException;
 import com.sharesound.track.UploadFormat;
 import java.io.ByteArrayOutputStream;
@@ -56,7 +57,7 @@ class FfmpegImageProcessorTest {
 
     private Path convert(Path in, UploadFormat format) {
         Path out = dir.resolve("out-" + in.getFileName() + ".jpg");
-        images.avatar(in, format, out);
+        images.render(in, format, out, Kind.AVATAR);
         return out;
     }
 
@@ -169,13 +170,13 @@ class FfmpegImageProcessorTest {
     void 깨진_파일과_이미지가_아닌_파일은_거절한다() throws Exception {
         Path text = dir.resolve("fake.png");
         Files.writeString(text, "이건 이미지가 아닙니다");
-        assertThatThrownBy(() -> images.avatar(text, UploadFormat.PNG, dir.resolve("o1.jpg")))
+        assertThatThrownBy(() -> images.render(text, UploadFormat.PNG, dir.resolve("o1.jpg"), Kind.AVATAR))
                 .isInstanceOf(InvalidMediaException.class);
 
         Path truncated = dir.resolve("cut.png");
         byte[] good = Files.readAllBytes(redBlue("good.png", 100));
         Files.write(truncated, java.util.Arrays.copyOf(good, 20));
-        assertThatThrownBy(() -> images.avatar(truncated, UploadFormat.PNG, dir.resolve("o2.jpg")))
+        assertThatThrownBy(() -> images.render(truncated, UploadFormat.PNG, dir.resolve("o2.jpg"), Kind.AVATAR))
                 .isInstanceOf(InvalidMediaException.class);
     }
 
@@ -184,7 +185,7 @@ class FfmpegImageProcessorTest {
         Path wav = dir.resolve("sound.png");
         Result r = run("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=duration=1", "-f", "wav", wav.toString());
         assertThat(r.exit).as(r.text()).isZero();
-        assertThatThrownBy(() -> images.avatar(wav, UploadFormat.PNG, dir.resolve("o3.jpg")))
+        assertThatThrownBy(() -> images.render(wav, UploadFormat.PNG, dir.resolve("o3.jpg"), Kind.AVATAR))
                 .isInstanceOf(InvalidMediaException.class);
     }
 
@@ -194,8 +195,48 @@ class FfmpegImageProcessorTest {
         Result r = run("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=black:s=7000x6000:d=1",
                 "-frames:v", "1", "-compression_level", "1", big.toString());
         assertThat(r.exit).as(r.text()).isZero();
-        assertThatThrownBy(() -> images.avatar(big, UploadFormat.PNG, dir.resolve("o4.jpg")))
+        assertThatThrownBy(() -> images.render(big, UploadFormat.PNG, dir.resolve("o4.jpg"), Kind.AVATAR))
                 .isInstanceOf(InvalidMediaException.class)
                 .hasMessageContaining("해상도");
+    }
+
+    private Path cover(Path in, UploadFormat format) {
+        Path out = dir.resolve("cover-" + in.getFileName() + ".jpg");
+        images.render(in, format, out, Kind.COVER);
+        return out;
+    }
+
+    private String size(Path file) {
+        return probe(file, "width") + "x" + probe(file, "height");
+    }
+
+    @Test
+    void 커버는_비율을_유지하고_긴_변을_1024로_줄인다() {
+        assertThat(size(cover(redBlue("c1.png", 1000), UploadFormat.PNG))).as("2000x1000 가로").isEqualTo("1024x512");
+        Path tall = dir.resolve("c2.png");
+        Result r = run("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=red:s=500x1500:d=1", "-frames:v", "1", tall.toString());
+        assertThat(r.exit).as(r.text()).isZero();
+        assertThat(size(cover(tall, UploadFormat.PNG))).as("500x1500 세로").isEqualTo("341x1024");
+    }
+
+    @Test
+    void 작은_커버는_키우지_않는다() {
+        assertThat(size(cover(redBlue("c3.png", 150), UploadFormat.PNG))).isEqualTo("300x150");
+    }
+
+    @Test
+    void 커버도_EXIF가_사라지고_방향이_반영된다() throws Exception {
+        Path source = withExif(redBlue("c4.jpg", 300)); // 600x300, 방향 6
+        Path out = cover(source, UploadFormat.JPG);
+        assertThat(size(out)).as("방향이 반영되어 세로가 된다").isEqualTo("300x600");
+        assertThat(hasApp1(Files.readAllBytes(out))).as("EXIF 없음").isFalse();
+    }
+
+    @Test
+    void 커버가_이미지가_아니면_거절한다() throws Exception {
+        Path text = dir.resolve("c5.png");
+        Files.writeString(text, "이미지가 아닙니다");
+        assertThatThrownBy(() -> images.render(text, UploadFormat.PNG, dir.resolve("o5.jpg"), Kind.COVER))
+                .isInstanceOf(InvalidMediaException.class);
     }
 }

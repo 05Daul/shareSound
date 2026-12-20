@@ -3,9 +3,7 @@ package com.sharesound.user;
 import com.sharesound.clip.ClipRepository;
 import com.sharesound.common.ApiException;
 import com.sharesound.media.ImageProcessor;
-import com.sharesound.media.InvalidMediaException;
-import com.sharesound.media.MediaToolException;
-import com.sharesound.storage.FileStorage;
+import com.sharesound.media.ImageUploads;
 import com.sharesound.track.TrackRepository;
 import com.sharesound.track.TrackStatus;
 import com.sharesound.track.UploadFiles;
@@ -13,38 +11,28 @@ import com.sharesound.track.UploadFiles.StoredFile;
 import com.sharesound.track.UploadFormat;
 import com.sharesound.track.UploadProperties;
 import com.sharesound.user.UserDtos.ProfileResponse;
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 @Service
 public class UserService {
-    private static final Logger log = LoggerFactory.getLogger(UserService.class);
     private static final String AVATAR_FOLDER = "users/avatar";
 
     private final UserRepository users;
     private final TrackRepository tracks;
     private final ClipRepository clips;
     private final UploadFiles files;
-    private final FileStorage storage;
+    private final ImageUploads imageUploads;
     private final UploadProperties limits;
-    private final ImageProcessor images;
 
     public UserService(UserRepository users, TrackRepository tracks, ClipRepository clips, UploadFiles files,
-                       FileStorage storage, UploadProperties limits, ImageProcessor images) {
+                       ImageUploads imageUploads, UploadProperties limits) {
         this.users = users;
         this.tracks = tracks;
         this.clips = clips;
         this.files = files;
-        this.storage = storage;
+        this.imageUploads = imageUploads;
         this.limits = limits;
-        this.images = images;
     }
 
     public ProfileResponse profile(Long id) {
@@ -70,30 +58,12 @@ public class UserService {
     public ProfileResponse replaceAvatar(Long id, MultipartFile file) {
         User user = find(id);
         UploadFormat format = files.check(file, UploadFormat.imageFormats(), limits.maxCover().toBytes(), "사진");
-        String newKey = null;
-        Path in = null;
-        Path out = null;
+        String newKey = imageUploads.store(AVATAR_FOLDER, file, format, ImageProcessor.Kind.AVATAR);
         try {
-            in = Files.createTempFile("avatar-in-", "." + format.extension());
-            out = Files.createTempFile("avatar-out-", ".jpg");
-            file.transferTo(in);
-            images.avatar(in, format, out);
-            try (InputStream result = Files.newInputStream(out)) {
-                newKey = storage.save(AVATAR_FOLDER, UploadFormat.JPG.extension(), result);
-            }
             users.setAvatarKey(id, newKey);
-        } catch (InvalidMediaException e) {
-            throw ApiException.badRequest(e.getMessage());
-        } catch (MediaToolException e) {
-            log.error("이미지를 처리하지 못했습니다.", e);
-            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "이미지를 처리할 수 없습니다. 잠시 후 다시 시도하세요.");
-        } catch (IOException | RuntimeException e) {
+        } catch (RuntimeException e) {
             files.deleteQuietly(newKey);
-            if (e instanceof RuntimeException runtime) throw runtime;
-            throw new IllegalStateException("사진을 저장하지 못했습니다.", e);
-        } finally {
-            deleteTemp(in);
-            deleteTemp(out);
+            throw e;
         }
         files.deleteQuietly(user.getAvatarKey());
         return profile(id);
@@ -115,12 +85,4 @@ public class UserService {
         return users.findById(id).orElseThrow(() -> ApiException.notFound("사용자를 찾을 수 없습니다."));
     }
 
-    private static void deleteTemp(Path path) {
-        if (path == null) return;
-        try {
-            Files.deleteIfExists(path);
-        } catch (IOException e) {
-            log.warn("임시 파일을 지우지 못했습니다. {}", path, e);
-        }
-    }
 }

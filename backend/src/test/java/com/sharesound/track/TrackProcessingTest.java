@@ -20,7 +20,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 /** 처리 상태 전이를 가짜 오디오 처리기로 시험한다. */
 @SpringBootTest
-@Import(FakeAudioConfig.class)
+@Import({FakeAudioConfig.class, com.sharesound.user.FakeImageConfig.class})
 class TrackProcessingTest {
     @Autowired TrackRepository tracks;
     @Autowired UserRepository users;

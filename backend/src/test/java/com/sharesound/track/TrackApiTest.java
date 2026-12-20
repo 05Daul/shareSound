@@ -30,7 +30,7 @@ import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequ
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("dev")
-@Import(FakeAudioConfig.class)
+@Import({FakeAudioConfig.class, com.sharesound.user.FakeImageConfig.class})
 class TrackApiTest {
     @Autowired MockMvc mvc;
     @Autowired TrackRepository tracks;
@@ -220,7 +220,7 @@ class TrackApiTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.coverUrl").exists()).andReturn().getResponse().getContentAsString();
         mvc.perform(get("/api/tracks/" + field(body, "id") + "/cover"))
-                .andExpect(status().isOk()).andExpect(content().contentType("image/png"));
+                .andExpect(status().isOk()).andExpect(content().contentType("image/jpeg"));
     }
 
     @Test
@@ -228,6 +228,16 @@ class TrackApiTest {
         long before = tracks.count();
         mvc.perform(upload(login("up8"), meta("커버 나쁨"), "a.wav", wav()).file(
                         new MockMultipartFile("cover", "c.heic", "image/heic", new byte[]{1, 2, 3})))
+                .andExpect(status().isBadRequest());
+        assertThat(tracks.count()).isEqualTo(before);
+    }
+
+    @Test
+    void 커버가_망가진_이미지면_400이고_음원도_저장하지_않는다() throws Exception {
+        long before = tracks.count();
+        byte[] bad = new byte[]{(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n', 'B', 'A', 'D', 'I', 'M', 'A', 'G', 'E'};
+        mvc.perform(upload(login("up9"), meta("커버 깨짐"), "a.wav", wav()).file(
+                        new MockMultipartFile("cover", "c.png", "image/png", bad)))
                 .andExpect(status().isBadRequest());
         assertThat(tracks.count()).isEqualTo(before);
     }
