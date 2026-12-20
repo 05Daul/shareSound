@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# 커밋에 비밀값(키, 토큰, 비밀번호)과 비밀키 파일, 업로드 저장소가 섞이지 않게 막는다.
+# 검사 대상은 이번 커밋에 새로 들어가는 줄뿐이다. 의도한 값(개발용 자리표시값 등)은 그 줄 끝에 `secret-ok`를 적는다.
+# 우회: git commit --no-verify (되도록 쓰지 않는다)
+set -u
+
+fail=0
+report() { printf '\033[31m[pre-commit] %s\033[0m\n' "$1" >&2; fail=1; }
+
+# 1) 커밋하면 안 되는 파일
+while IFS= read -r f; do
+  case "$f" in
+    .env.example|*/.env.example) ;;
+    .env|.env.*|*/.env|*/.env.*) report "환경변수 파일은 커밋할 수 없습니다: $f" ;;
+    *.pem|*.p12|*.pfx|*.jks|*.keystore|*id_rsa|*id_ed25519) report "비밀키 파일은 커밋할 수 없습니다: $f" ;;
+    secrets/*|*/secrets/*) report "secrets 폴더는 커밋할 수 없습니다: $f" ;;
+    storage/*|*/storage/*) report "업로드 저장소 파일은 커밋할 수 없습니다: $f" ;;
+  esac
+done < <(git diff --cached --name-only --diff-filter=ACMR)
+
+# 2) 새로 들어가는 줄의 비밀값
+patterns=(
+  '-----BEGIN [A-Z ]*PRIVATE KEY-----'
+  'AKIA[0-9A-Z]{16}'
+  'gh[pousr]_[A-Za-z0-9]{30,}'
+  'github_pat_[A-Za-z0-9_]{40,}'
+  'AIza[0-9A-Za-z_-]{35}'
+  'xox[baprs]-[A-Za-z0-9-]{10,}'
+  'sk-[A-Za-z0-9_-]{32,}'
+  # 이름에 secret, password, token, api key 등이 들어간 항목에 길이 12 이상의 값을 따옴표로 감싸 직접 넣은 경우
+  "(secret|passw(or)?d|token|api[_-]?key|private[_-]?key|client[_-]?secret|access[_-]?key)[A-Za-z0-9_.-]*[\"']?[[:space:]]*[:=][[:space:]]*[\"'][A-Za-z0-9+/_=.-]{12,}"
+)
+
+# 따옴표 없는 값은 설정 파일에서만 본다. 코드의 `token = request.getToken()` 같은 줄을 오인하지 않기 위해서다.
+config_pattern="(secret|passw(or)?d|token|api[_-]?key|private[_-]?key|client[_-]?secret|access[_-]?key)[A-Za-z0-9_.-]*[[:space:]]*[:=][[:space:]]*[A-Za-z0-9+/_=.-]{12,}"
+
+while IFS= read -r line; do
+  file=${line%%:*}; rest=${line#*:}
+  [[ "$rest" == *secret-ok* ]] && continue
+  # 환경변수 참조(${X}, $X)와 설정 자리표시(<...>, changeme, your-)는 값이 아니다
+  [[ "$rest" =~ [:=][[:space:]]*[\"\']?(\$\{|\$[A-Z_]|\<|your[-_]|changeme|xxx) ]] && continue
+  for p in "${patterns[@]}"; do
+    if printf '%s' "$rest" | grep -Eiq -- "$p"; then
+      report "비밀값으로 보이는 줄: $file"
+      printf '    %s\n' "$(printf '%s' "$rest" | cut -c1-120)" >&2
+      continue 2
+    fi
+  done
+  case "$file" in
+    *.yml|*.yaml|*.properties|*.env|*.conf|*.toml|*.ini)
+      if printf '%s' "$rest" | grep -Eiq -- "$config_pattern"; then
+        report "비밀값으로 보이는 줄: $file"
+        printf '    %s\n' "$(printf '%s' "$rest" | cut -c1-120)" >&2
+      fi ;;
+  esac
+done < <(git diff --cached -U0 --no-color --diff-filter=ACMR \
+  | awk '/^\+\+\+ b\//{f=substr($0,7)} /^\+[^+]/{print f ":" substr($0,2)}')
+
+if [ "$fail" -ne 0 ]; then
+  cat >&2 <<'MSG'
+
+커밋을 막았습니다. 비밀값은 환경변수로 받고 저장소에 넣지 않습니다.
+이미 커밋 후보에 올린 값은 `git restore --staged <파일>`로 내리고, 값을 지운 뒤 다시 시도하세요.
+의도한 자리표시값이면 그 줄 끝에 `secret-ok`를 적으세요.
+MSG
+  exit 1
+fi
