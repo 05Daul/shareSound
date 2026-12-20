@@ -1,0 +1,29 @@
+.menu {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.profile {
+  display: inline-grid;
+  place-items: center;
+  min-width: var(--tap-min);
+  min-height: var(--tap-min);
+}
+
+.login {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap-min);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-pill);
+  background: var(--color-audio);
+  color: var(--color-on-accent);
+  font-weight: var(--weight-bold);
+}
+
+/* 쿠키는 있지만 사용자를 아직 모를 때. 로그인 상태 자리만 잡아 둬 헤더가 흔들리지 않게 한다. */
+.placeholder {
+  width: var(--tap-min);
+  height: var(--tap-min);
+}

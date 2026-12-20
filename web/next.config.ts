@@ -8,7 +8,9 @@ const config: NextConfig = {
   // 이미지는 백엔드가 이미 줄여서(프로필 256px, 커버 1024px, 썸네일 360px) 내려준다.
   images: { unoptimized: true },
   async rewrites() {
-    return [{ source: "/api/:path*", destination: `${backendUrl}/api/:path*` }];
+    // /api/auth/*는 넘기지 않는다(404). 로그인은 웹 서버의 /auth/*가 쿠키로 중계하고, 브라우저가 리프레시 토큰을
+    // 직접 다루거나 DEV_LOGIN을 끈 서버에서 개발용 로그인(/api/auth/dev)에 닿는 길을 막는다.
+    return [{ source: "/api/:path((?!auth(?:/|$)).*)", destination: `${backendUrl}/api/:path` }];
   },
 };
 

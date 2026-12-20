@@ -13,3 +13,11 @@
   opacity: 0.5;
   cursor: default;
 }
+
+.button[data-variant="quiet"] {
+  padding: 0 var(--space-4);
+  border: var(--border);
+  background: transparent;
+  color: var(--color-ink);
+  font-weight: var(--weight-medium);
+}

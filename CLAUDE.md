@@ -34,6 +34,7 @@ web, mobile은 아직 없다. 모듈을 만들 때 아래 명령어를 실제 �
 - 소셜 로그인(Google, Kakao) 후 서버가 JWT를 발급한다. 자세한 흐름은 @docs/architecture.md.
 - 운영 환경변수: `JWT_SECRET`, `GOOGLE_CLIENT_ID`, `KAKAO_APP_ID`. 값은 코드나 저장소에 넣지 않는다.
 - `dev` 프로파일은 운영에서 켜지 않는다. 개발용 로그인(`/api/auth/dev`)은 인증 없이 사용자를 만든다.
+- 웹 환경변수 `DEV_LOGIN=true`일 때만 웹의 개발용 로그인(`/login` 버튼, `/auth/dev` 중계)이 열린다. 기본 꺼짐, 운영에서는 켜지 않는다.
 
 ## 업로드
 - 클립 영상은 mp4, mov, webm을 받아 항상 H.264 mp4(최대 720p)로 변환하고 썸네일을 서버가 만든다. 소리 없는 영상, 60초 초과, 4K 초과는 거절한다. 처리 방식은 트랙과 같다(`PROCESSING`으로 시작, 공개 목록은 `READY`만).
