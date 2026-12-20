@@ -14,6 +14,14 @@ public class FfmpegImageProcessor implements ImageProcessor {
     private static final int AVATAR_SIZE = 256;
     private static final int COVER_MAX = 1024;
     private static final long MAX_PIXELS = 40_000_000L;
+    /**
+     * JPEG에는 투명도가 없어 투명한 부분을 이 색 위에 합성한다. 웹의 아바타 자리 색(tokens.css --color-panel)과 같다.
+     * 화면이 어두운 테마라 흰색은 밝은 사각형으로 튄다.
+     */
+    private static final String TRANSPARENT_BACKGROUND = "0x171b23";
+    /** 알파를 배경색에 섞는다. 크기를 바꾸기 전에 합성해야 투명한 부분에 숨은 색이 가장자리로 번지지 않는다. */
+    private static final String FLATTEN = "format=rgba,split[fg][bg];[bg]format=rgb24,drawbox=c=" + TRANSPARENT_BACKGROUND
+            + ":t=fill[base];[base][fg]overlay=format=rgb,";
 
     private final ProcessingProperties props;
     private final ToolRunner runner;
@@ -26,7 +34,7 @@ public class FfmpegImageProcessor implements ImageProcessor {
     @Override
     public void render(Path in, UploadFormat format, Path out, Kind kind) {
         checkSize(in);
-        String filter = switch (kind) {
+        String filter = FLATTEN + switch (kind) {
             case AVATAR -> "crop=w='min(iw,ih)':h='min(iw,ih)',scale=" + AVATAR_SIZE + ":" + AVATAR_SIZE
                     + ":flags=lanczos,format=yuvj420p";
             case COVER -> "scale=w='min(" + COVER_MAX + ",iw)':h='min(" + COVER_MAX + ",ih)'"
