@@ -3,8 +3,6 @@ package com.sharesound.auth;
 import com.sharesound.auth.AuthDtos.*;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -30,10 +28,5 @@ public class AuthController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void logout(@Valid @RequestBody RefreshRequest req) {
         auth.logout(req.refreshToken());
-    }
-
-    @GetMapping("/me")
-    UserResponse me(@AuthenticationPrincipal Jwt jwt) {
-        return auth.me(Long.valueOf(jwt.getSubject()));
     }
 }

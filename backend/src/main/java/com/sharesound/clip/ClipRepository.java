@@ -24,6 +24,8 @@ public interface ClipRepository extends JpaRepository<Clip, Long> {
     @EntityGraph(attributePaths = {"user", "track"})
     Page<Clip> findByStatus(TrackStatus status, Pageable pageable);
 
+    long countByUserIdAndStatus(Long userId, TrackStatus status);
+
     @EntityGraph(attributePaths = {"user", "track"})
     Page<Clip> findByUserIdAndStatus(Long userId, TrackStatus status, Pageable pageable);
 
