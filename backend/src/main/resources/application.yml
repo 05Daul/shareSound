@@ -32,3 +32,13 @@ sharesound:
     max-audio: 100MB
     max-cover: 5MB
     max-video: 200MB
+
+# API 스펙(/v3/api-docs)은 개발과 테스트에서만 연다. 운영은 기본값(닫힘)을 쓴다.
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+  # 같은 코드면 같은 파일이 나오게 키를 정렬하고 보기 좋게 쓴다(docs/openapi.json과 비교하기 위해)
+  writer-with-order-by-keys: true
+  writer-with-default-pretty-printer: true

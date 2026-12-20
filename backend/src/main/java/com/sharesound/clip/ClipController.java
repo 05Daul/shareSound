@@ -1,5 +1,8 @@
 package com.sharesound.clip;
 
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import com.sharesound.clip.ClipDtos.ClipMeta;
 import com.sharesound.clip.ClipDtos.ClipResponse;
 import com.sharesound.common.PageResponse;
@@ -51,11 +54,13 @@ public class ClipController {
     }
 
     /** Resource로 돌려주면 Spring이 Range 요청(206)을 처리한다. */
+    @ApiResponse(responseCode = "200", description = "파일. Range 요청이면 206", content = {@Content(mediaType = "video/mp4", schema = @Schema(type = "string", format = "binary"))})
     @GetMapping("/api/clips/{id}/video")
     ResponseEntity<Resource> video(@PathVariable Long id) {
         return file(service.video(id));
     }
 
+    @ApiResponse(responseCode = "200", description = "파일. Range 요청이면 206", content = {@Content(mediaType = "image/jpeg", schema = @Schema(type = "string", format = "binary"))})
     @GetMapping("/api/clips/{id}/thumbnail")
     ResponseEntity<Resource> thumbnail(@PathVariable Long id) {
         return file(service.thumbnail(id));

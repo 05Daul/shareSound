@@ -114,6 +114,19 @@ common/    예외 처리, PageResponse, Paging
 
 접근 규칙: `GET /api/tracks/**`, `GET /api/clips/**`와 `/api/auth/**`는 공개, 나머지는 `Authorization: Bearer <accessToken>`이 필요하다. 인증 실패는 401, 잘못된 요청은 400이고 본문은 `{"message": "..."}`이다.
 
+## API 스펙(OpenAPI)
+웹과 앱의 TypeScript 타입은 손으로 옮겨 적지 않고 `docs/openapi.json`에서 만든다. 이 파일이 API 모양의 기록이고, 원본은 백엔드 코드다.
+
+- springdoc(`springdoc-openapi-starter-webmvc-api` 3.2.1, Boot 4.2.1에서 확인)가 컨트롤러와 `*Dtos` 레코드에서 스펙을 만든다.
+- **`OpenApiSpecTest`가 파일이 코드와 같은지 확인한다.** API 모양을 바꾸고 파일을 갱신하지 않으면 테스트가 실패한다. 갱신: `cd backend && ./gradlew test -Popenapi.update --tests '*OpenApiSpecTest'` 후 파일을 함께 커밋한다.
+- 같은 테스트가 스펙에서 로그인이 필요하다고 한 경로만 토큰 없이 401인지(`SecurityConfig`와 일치), 스펙에 `*Key` 필드가 없는지, 오류 본문이 `ErrorResponse`와 같은 모양인지 확인한다.
+- 스펙 규칙(`common/OpenApiConfig`): 로그인 필요 경로는 `@AuthenticationPrincipal Jwt` 파라미터가 있는 메서드로 판별해 bearer 인증을 단다. `operationId`는 `클래스+메서드`(`clipList`, `trackGet`)로 고정한다. `null` 가능 표시(`@Schema(nullable = true)`)가 없는 필드는 필수로 본다. 모든 경로에 `default` 오류 응답(`{"message"}`)을 단다. 파일 응답은 실제 미디어 형식(`video/mp4`, `audio/mpeg`, `image/jpeg` 등)을 적는다.
+- **응답에 `null`이 될 수 있는 필드를 추가하면 `@Schema(nullable = true)`를 단다.** 빠뜨리면 생성된 타입이 필수로 보아 거짓이 된다. 이를 자동으로 잡는 장치는 아직 없다.
+- 개발용 로그인(`/api/auth/dev`)은 `dev` 프로파일에만 있으므로 스펙 파일에 없다.
+- **노출**: 스펙 주소 `/v3/api-docs`는 `dev`와 테스트에서만 열린다(`springdoc.api-docs.enabled`). 운영 기본값은 닫힘이다. 화면(Swagger UI)은 만들지 않는다.
+- 알려진 한계: multipart의 `meta` 파트가 JSON이라는 인코딩 정보는 스펙에 없다. `Range` 응답(206)은 적지 않았다.
+- TypeScript 생성기의 선택과 설정은 `web/`을 만들 때 정한다. 아직 실제 생성은 해 보지 않았다.
+
 ## 인증 방식
 클라이언트(웹, 앱)가 소셜 SDK로 로그인해 받은 토큰을 `/api/auth/social`로 보낸다. 서버는 제공자에게 검증하고 자체 JWT를 발급한다.
 
@@ -225,5 +238,6 @@ common/    예외 처리, PageResponse, Paging
 - 길이와 파형은 클라이언트가 아니라 서버가 정한다.
 - 큐는 DB와 조건부 UPDATE로 구현한다(별도 메시지 큐 없음).
 - 파일 저장소는 인터페이스로 추상화.
+- API 스펙은 코드에서 만들고 `docs/openapi.json`에 저장해 테스트로 일치를 지킨다. 웹과 앱의 타입은 이 파일에서 만든다.
 - 로그인은 소셜(Google, Kakao)만 둔다. 이메일 비밀번호는 MVP에서 제외. Apple은 iOS 출시 전에 추가한다.
 - 세션 없이 JWT만 쓴다(stateless).

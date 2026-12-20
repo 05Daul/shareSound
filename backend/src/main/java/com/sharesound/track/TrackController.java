@@ -1,5 +1,8 @@
 package com.sharesound.track;
 
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import com.sharesound.common.PageResponse;
 import com.sharesound.track.TrackDtos.TrackMeta;
 import com.sharesound.track.TrackDtos.TrackResponse;
@@ -45,11 +48,13 @@ public class TrackController {
     }
 
     /** Resource로 돌려주면 Spring이 Range 요청(206)을 처리한다. */
+    @ApiResponse(responseCode = "200", description = "파일. Range 요청이면 206", content = {@Content(mediaType = "audio/mpeg", schema = @Schema(type = "string", format = "binary")), @Content(mediaType = "audio/mp4", schema = @Schema(type = "string", format = "binary"))})
     @GetMapping("/{id}/audio")
     ResponseEntity<Resource> audio(@PathVariable Long id) {
         return file(service.audio(id));
     }
 
+    @ApiResponse(responseCode = "200", description = "파일. Range 요청이면 206", content = {@Content(mediaType = "image/jpeg", schema = @Schema(type = "string", format = "binary"))})
     @GetMapping("/{id}/cover")
     ResponseEntity<Resource> cover(@PathVariable Long id) {
         return file(service.cover(id));

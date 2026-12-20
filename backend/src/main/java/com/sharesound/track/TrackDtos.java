@@ -20,7 +20,7 @@ public final class TrackDtos {
      */
     public record TrackResponse(
             Long id, String title, int durationSec, List<Integer> waveform, long plays, Instant createdAt,
-            UserResponse user, TrackStatus status, String audioUrl, String coverUrl, String failureReason) {
+            UserResponse user, TrackStatus status, @io.swagger.v3.oas.annotations.media.Schema(nullable = true) String audioUrl, @io.swagger.v3.oas.annotations.media.Schema(nullable = true) String coverUrl, @io.swagger.v3.oas.annotations.media.Schema(nullable = true) String failureReason) {
 
         static TrackResponse from(Track t, boolean forOwner) {
             boolean ready = t.getStatus() == TrackStatus.READY;
