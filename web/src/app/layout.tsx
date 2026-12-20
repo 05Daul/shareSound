@@ -1,6 +1,9 @@
 import type { Metadata, Viewport } from "next";
+import { cookies } from "next/headers";
 import type { ReactNode } from "react";
+import { AuthProvider } from "@/components/auth/AuthProvider";
 import { SiteHeader } from "@/components/SiteHeader";
+import { REFRESH_COOKIE } from "@/lib/authRelay";
 import { siteUrl } from "@/lib/site";
 import "@/styles/globals.css";
 
@@ -18,12 +21,16 @@ export const viewport: Viewport = {
   themeColor: "#0e1116",
 };
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  // 쿠키는 httpOnly라 값은 브라우저가 못 읽지만, 서버는 유무로 첫 화면의 로그인 상태를 정한다.
+  const hasSession = (await cookies()).has(REFRESH_COOKIE);
   return (
     <html lang="ko">
       <body>
-        <SiteHeader />
-        <main>{children}</main>
+        <AuthProvider hasSession={hasSession}>
+          <SiteHeader />
+          <main>{children}</main>
+        </AuthProvider>
       </body>
     </html>
   );

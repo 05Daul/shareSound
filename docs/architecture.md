@@ -155,7 +155,10 @@ Next.js(App Router), TypeScript strict, `any` 금지(ESLint). 패키지는 정�
 - **공유 미리보기**: 상세 페이지를 서버에서 그려 `og:`와 `twitter:` 태그를 넣는다. 이미지와 `og:audio`, `og:video`는 절대 주소여야 해서 `SITE_URL`을 기준으로 바꾼다. 처리 중인 항목은 제목만 있고 미디어 주소는 없다.
 - **스타일**: CSS Modules와 **디자인 토큰(CSS 변수)**. 색, 간격, 글자 크기, 모양은 `src/styles/tokens.css`에서만 정하고 컴포넌트 CSS는 변수만 쓴다. 종류별 강조색은 `data-kind="audio|video"`가 `--accent`를 정하는 방식이라 컴포넌트가 색을 모른다. 재사용 컴포넌트는 `src/components/ui/`(Chip, Tabs, Button, Cover, Avatar, Waveform, Notice, LoadMoreButton).
 - **폰 크기 대응**: `viewport-fit=cover`와 `env(safe-area-inset-*)`, `100dvh`, 최소 터치 크기 44px, 글자 크기 `clamp()`, 포스터 격자 `auto-fill`. 파형은 너비에 맞춰 막대 수를 줄인다(최대값 기준으로 묶음).
-- 알려진 한계: 로그인, 업로드, 프로필 수정은 아직 없다(2단계). 브라우저 확인은 헤드리스 Chrome으로 했고 실제 기기에서는 해 보지 않았다.
+- **로그인(BFF 쿠키)**: 웹 서버의 `/auth/dev`, `/auth/refresh`, `/auth/logout`(라우트 핸들러)이 백엔드 `/api/auth/*`를 중계한다. 리프레시 토큰은 본문에서 빼 `ss_refresh` 쿠키(httpOnly, SameSite=Lax, 운영에서 Secure, 30일)로만 내리고, 브라우저에는 `{accessToken, user}`만 준다. 액세스 토큰은 메모리에만 두며 localStorage, sessionStorage에 쓰지 않는다. 서버는 쿠키 유무로 첫 화면의 헤더(로그인 또는 사진 자리)를 정하고, 브라우저는 페이지를 열 때 `/auth/refresh`를 한 번 불러 토큰을 되살린다. rewrites는 `/api/auth/*`를 넘기지 않는다(404). 브라우저가 백엔드 인증 API에 직접 닿지 않는다.
+- **갱신 단일화**(`src/api/session.ts`): 백엔드는 이미 쓴 리프레시 토큰이 다시 오면 그 사용자의 토큰을 모두 폐기하므로, 같은 쿠키로 갱신이 동시에 두 번 나가면 로그아웃된다. 한 탭 안에서는 진행 중인 갱신을 함께 기다리고, 탭 사이에서는 Web Locks API로 줄을 세워 뒤의 탭이 새 쿠키를 쓴다. 인증이 필요한 호출은 `useAuth().api`(openapi-fetch의 `fetch` 자리에 토큰 첨부, 401이면 한 번 갱신 후 재시도, 실패하면 로그아웃 상태)로 한다.
+- **`DEV_LOGIN`**: 웹 서버 환경변수가 `true`일 때만 `/login`에 개발용 로그인이 보이고 `/auth/dev`가 열린다. 기본은 꺼짐이고 꺼지면 404다. 요청 때 읽으므로 같은 빌드에서 켜고 끌 수 있다. Google, 카카오 버튼은 자리만 있고 SDK 연동 전이라 비활성이다(`GOOGLE_CLIENT_ID`, `KAKAO_JS_KEY`가 없으면 "설정 없음").
+- 알려진 한계: 로그인만 구현했다(개발용 로그인만 실제로 동작). 업로드와 프로필 수정은 아직 없다(2단계). 브라우저 확인은 헤드리스 Chrome으로 했고 실제 기기에서는 해 보지 않았다.
 
 ## 화면 구조
 트랙/클립 탭으로 나눈다(A안). 음원은 청록 파형, 영상은 코랄 세로 포스터로 구분한다.
