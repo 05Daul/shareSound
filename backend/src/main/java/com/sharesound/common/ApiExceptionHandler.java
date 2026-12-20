@@ -33,6 +33,7 @@ public class ApiExceptionHandler {
     }
 
     private static ResponseEntity<ErrorResponse> body(HttpStatus status, String message) {
-        return ResponseEntity.status(status).body(new ErrorResponse(message));
+        // 메시지 없는 예외(new IllegalArgumentException() 등)도 본문의 message는 비지 않게 한다.
+        return ResponseEntity.status(status).body(new ErrorResponse(message == null ? "요청을 처리할 수 없습니다." : message));
     }
 }
