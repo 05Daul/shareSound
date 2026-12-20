@@ -1,0 +1,25 @@
+.wave {
+  display: flex;
+  align-items: center;
+  gap: var(--wave-gap);
+  height: var(--wave-height);
+  min-width: 0;
+}
+
+.bar {
+  flex: 1 1 var(--wave-bar);
+  max-width: calc(var(--wave-bar) * 2);
+  height: calc(var(--wave-height) * max(var(--level), var(--wave-min)));
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+}
+
+/* 재생 위치가 있으면 아직 재생하지 않은 막대를 흐리게 */
+.bar[data-idle]:not([data-played]) {
+  opacity: 0.3;
+}
+
+/* 처리 중에는 평평하고 흐리게 */
+.wave[data-flat] .bar {
+  opacity: 0.3;
+}

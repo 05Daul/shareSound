@@ -1,0 +1,9 @@
+.video {
+  width: 100%;
+  /* 세로 영상이 화면보다 길어지지 않게. 주소창 높이 변화는 dvh가 따라간다. */
+  max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 12rem);
+  min-height: 12rem;
+  border-radius: var(--radius-lg);
+  background: var(--color-black);
+  object-fit: contain;
+}

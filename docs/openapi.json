@@ -1106,7 +1106,7 @@
             "format" : "int64"
           }
         },
-        "required" : [ "createdAt", "durationSec", "id", "status", "user", "views" ]
+        "required" : [ "caption", "createdAt", "durationSec", "failureReason", "id", "status", "thumbnailUrl", "trackId", "user", "videoUrl", "views" ]
       },
       "ErrorResponse" : {
         "properties" : {
@@ -1190,7 +1190,7 @@
             "format" : "int64"
           }
         },
-        "required" : [ "clipCount", "createdAt", "id", "name", "trackCount" ]
+        "required" : [ "avatarUrl", "clipCount", "createdAt", "id", "name", "trackCount" ]
       },
       "RefreshRequest" : {
         "type" : "object",
@@ -1284,7 +1284,7 @@
             }
           }
         },
-        "required" : [ "createdAt", "durationSec", "id", "plays", "status", "title", "user", "waveform" ]
+        "required" : [ "audioUrl", "coverUrl", "createdAt", "durationSec", "failureReason", "id", "plays", "status", "title", "user", "waveform" ]
       },
       "UserResponse" : {
         "type" : "object",
@@ -1300,7 +1300,7 @@
             "type" : "string"
           }
         },
-        "required" : [ "id", "name" ]
+        "required" : [ "avatarUrl", "id", "name" ]
       }
     },
     "securitySchemes" : {
