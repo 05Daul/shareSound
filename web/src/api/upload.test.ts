@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSession, type Session } from "./session";
-import { API_ORIGIN, upload } from "./upload";
+import { API_ORIGIN } from "@/lib/env";
+import { upload } from "./upload";
 import { FakeXhr } from "@/test/fakeXhr";
 
 const user = { id: 1, name: "daul", avatarUrl: null };

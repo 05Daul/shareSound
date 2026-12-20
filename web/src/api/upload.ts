@@ -1,10 +1,8 @@
+import { API_ORIGIN } from "@/lib/env";
 import type { Session } from "./session";
 
-/**
- * 업로드 본문(최대 200MB)은 Next 프록시를 거치지 않고 브라우저가 백엔드로 바로 보낸다(백엔드 CORS가 허용한다).
- * 빌드 때 정해지는 값이라 바꾸면 다시 빌드한다. 업로드 외의 호출은 같은 출처의 /api를 쓴다.
- */
-export const API_ORIGIN = process.env.NEXT_PUBLIC_API_ORIGIN ?? "http://localhost:8080";
+// 업로드 본문(최대 200MB)은 Next 프록시를 거치지 않고 브라우저가 백엔드(API_ORIGIN)로 바로 보낸다(백엔드 CORS가 허용한다).
+// 업로드 외의 호출은 같은 출처의 /api를 쓴다.
 
 export type UploadPath = "/api/tracks" | "/api/clips";
 

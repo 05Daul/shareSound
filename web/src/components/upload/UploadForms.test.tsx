@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { API_ORIGIN } from "@/api/upload";
+import { API_ORIGIN } from "@/lib/env";
 import { AuthProvider } from "@/components/auth/AuthProvider";
 import { FakeXhr } from "@/test/fakeXhr";
 import { ClipUploadForm } from "./ClipUploadForm";

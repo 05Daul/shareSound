@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { connection } from "next/server";
 import { LoginPanel } from "@/components/auth/LoginPanel";
 import { Page } from "@/components/Page";
-import { devLoginEnabled } from "@/lib/authRelay";
+import { devLoginEnabled, socialLoginConfigured } from "@/lib/env";
 import { safeNext } from "@/lib/site";
 
 export const metadata: Metadata = { title: "로그인", robots: { index: false } };
@@ -17,8 +17,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         next={safeNext(typeof next === "string" ? next : null)}
         options={{
           devLogin: devLoginEnabled(),
-          google: Boolean(process.env.GOOGLE_CLIENT_ID),
-          kakao: Boolean(process.env.KAKAO_JS_KEY),
+          ...socialLoginConfigured(),
         }}
       />
     </Page>

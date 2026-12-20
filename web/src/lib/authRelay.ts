@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import type { AuthResponse, SessionResponse } from "@/api/types";
+import { backendUrl, isProduction } from "@/lib/env";
 
 /**
  * 웹 서버가 백엔드의 /api/auth/*를 중계한다(BFF). 리프레시 토큰은 httpOnly 쿠키에만 두어 브라우저 JS가 읽지 못하고,
@@ -9,15 +10,6 @@ export const REFRESH_COOKIE = "ss_refresh";
 
 /** 백엔드 리프레시 토큰의 수명(30일)과 같다. */
 const REFRESH_MAX_AGE = 30 * 24 * 60 * 60;
-
-/** 개발용 로그인을 보여 주고 중계할지. 서버 환경변수로만 정하며 기본은 꺼짐이다. */
-export function devLoginEnabled(): boolean {
-  return process.env.DEV_LOGIN === "true";
-}
-
-function backendUrl(): string {
-  return process.env.BACKEND_URL ?? "http://localhost:8080";
-}
 
 function message(status: number, text: string): NextResponse {
   return NextResponse.json({ message: text }, { status, headers: { "Cache-Control": "no-store" } });
@@ -33,7 +25,7 @@ export function refreshTokenOf(request: NextRequest): string | undefined {
 
 /** 운영(https)에서는 Secure. path가 /라서 서버 컴포넌트가 쿠키 유무로 로그인 여부를 미리 안다. */
 function setCookie(response: NextResponse, value: string, maxAge: number): NextResponse {
-  response.cookies.set(REFRESH_COOKIE, value, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge });
+  response.cookies.set(REFRESH_COOKIE, value, { httpOnly: true, sameSite: "lax", secure: isProduction(), path: "/", maxAge });
   return response;
 }
 

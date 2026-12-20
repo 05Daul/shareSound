@@ -34,8 +34,8 @@ web, mobile은 아직 없다. 모듈을 만들 때 아래 명령어를 실제 �
 - 소셜 로그인(Google, Kakao) 후 서버가 JWT를 발급한다. 자세한 흐름은 @docs/architecture.md.
 - 운영 환경변수: `JWT_SECRET`, `GOOGLE_CLIENT_ID`, `KAKAO_APP_ID`. 값은 코드나 저장소에 넣지 않는다.
 - `dev` 프로파일은 운영에서 켜지 않는다. 개발용 로그인(`/api/auth/dev`)은 인증 없이 사용자를 만든다.
-- 웹 환경변수 `NEXT_PUBLIC_API_ORIGIN`: 브라우저가 업로드를 바로 보낼 백엔드 출처(기본 `http://localhost:8080`). 빌드 때 정해지고, 백엔드 `CORS_ALLOWED_ORIGINS`에 웹 출처가 있어야 한다.
-- 웹 환경변수 `DEV_LOGIN=true`일 때만 웹의 개발용 로그인(`/login` 버튼, `/auth/dev` 중계)이 열린다. 기본 꺼짐, 운영에서는 켜지 않는다.
+- 웹 환경변수는 `web/src/lib/env.ts`에서만 읽고, 목록은 `docs/architecture.md`의 "환경변수(웹)" 표에 있다(`env.test.ts`가 둘을 맞춘다). 새 변수는 두 곳에 함께 추가한다. `NEXT_PUBLIC_`로 시작하는 변수만 브라우저에 들어가고 빌드 때 고정된다.
+- 웹 `DEV_LOGIN=true`일 때만 개발용 로그인(`/login` 버튼, `/auth/dev` 중계)이 열린다. 기본 꺼짐, 운영에서는 켜지 않는다. 업로드 출처 `NEXT_PUBLIC_API_ORIGIN`은 백엔드 `CORS_ALLOWED_ORIGINS`와 맞춘다.
 
 ## 업로드
 - 클립 영상은 mp4, mov, webm을 받아 항상 H.264 mp4(최대 720p)로 변환하고 썸네일을 서버가 만든다. 소리 없는 영상, 60초 초과, 4K 초과는 거절한다. 처리 방식은 트랙과 같다(`PROCESSING`으로 시작, 공개 목록은 `READY`만).
@@ -47,7 +47,7 @@ web, mobile은 아직 없다. 모듈을 만들 때 아래 명령어를 실제 �
 - 저장 키의 확장자는 사용자가 준 이름이 아니라 확인된 형식에서 정한다. 클라이언트의 Content-Type은 믿지 않는다.
 
 ## 규칙 및 금지 사항
-- `.env` 및 비밀키 파일은 직접 수정하지 않는다.
+- `.env` 및 비밀키 파일은 직접 수정하지 않는다. `.env` 관련 파일(`.env.example` 포함)은 커밋하지 않는다.
 - 요청 범위를 벗어난 파일은 수정하지 않는다.
 - API 계약(요청/응답 모양)을 바꾸면 백엔드와 웹, 앱을 같은 작업에서 함께 맞추고 `docs/openapi.json`도 갱신한다.
 - DB 스키마를 바꿀 때는 기존 마이그레이션을 고치지 않고 새 `V<번호>__*.sql`을 추가한다.
