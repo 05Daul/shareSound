@@ -152,7 +152,7 @@ Next.js(App Router), TypeScript strict, `any` 금지(ESLint). 패키지는 정�
 
 - **API 타입**: `docs/openapi.json`에서 `src/api/schema.d.ts`를 생성해 커밋한다(`npm run gen:api`). `npm run gen:api:check`는 커밋된 파일이 스펙과 다르면 실패한다. 호출은 `openapi-fetch`로 하고 응답 타입은 직접 정의하지 않는다(`src/api/types.ts`는 생성 타입에 별칭만 단다).
 - **API 연결**: `next.config.ts`의 `rewrites`가 같은 출처의 `/api/*`를 `BACKEND_URL`로 넘긴다. API가 상대 주소(`/api/tracks/1/audio`)를 돌려주므로 `<audio>`, `<video>`, `<img>`가 그대로 쓰고 CORS가 필요 없다. 서버 컴포넌트는 백엔드를 직접 부르고, 브라우저는 `/api/*`를 부른다. Range 요청(206)이 프록시를 통과하는 것을 확인했다.
-- **화면**: `/`(트랙 | 클립 탭), `/tracks/[id]`, `/clips/[id]`, `/users/[id]`, `/upload`(트랙 | 클립), `/me/uploads`(내 트랙 | 내 클립). 탭은 링크(`?tab=`)라 서버가 그리고 공유와 뒤로 가기가 그대로 된다. 목록은 첫 쪽을 서버가 그리고 "더 보기"로 이어 붙인다.
+- **화면**: `/`(트랙 | 클립 탭), `/tracks/[id]`, `/clips/[id]`, `/users/[id]`, `/upload`(트랙 | 클립), `/me/uploads`(내 트랙 | 내 클립), `/me/profile`(프로필 수정). 탭은 링크(`?tab=`)라 서버가 그리고 공유와 뒤로 가기가 그대로 된다. 목록은 첫 쪽을 서버가 그리고 "더 보기"로 이어 붙인다.
 - **공유 미리보기**: 상세 페이지를 서버에서 그려 `og:`와 `twitter:` 태그를 넣는다. 이미지와 `og:audio`, `og:video`는 절대 주소여야 해서 `SITE_URL`을 기준으로 바꾼다. 처리 중인 항목은 제목만 있고 미디어 주소는 없다.
 - **스타일**: CSS Modules와 **디자인 토큰(CSS 변수)**. 색, 간격, 글자 크기, 모양은 `src/styles/tokens.css`에서만 정하고 컴포넌트 CSS는 변수만 쓴다. 종류별 강조색은 `data-kind="audio|video"`가 `--accent`를 정하는 방식이라 컴포넌트가 색을 모른다. 재사용 컴포넌트는 `src/components/ui/`(Chip, Tabs, Button, ButtonLink, Cover, Avatar, Waveform, Notice, LoadMoreButton, TextField, SelectField, FileField, ProgressBar).
 - **폰 크기 대응**: `viewport-fit=cover`와 `env(safe-area-inset-*)`, `100dvh`, 최소 터치 크기 44px, 글자 크기 `clamp()`, 포스터 격자 `auto-fill`. 파형은 너비에 맞춰 막대 수를 줄인다(최대값 기준으로 묶음).
@@ -161,10 +161,11 @@ Next.js(App Router), TypeScript strict, `any` 금지(ESLint). 패키지는 정�
 - **`DEV_LOGIN`**: 웹 서버 환경변수가 `true`일 때만 `/login`에 개발용 로그인이 보이고 `/auth/dev`가 열린다. 기본은 꺼짐이고 꺼지면 404다. 요청 때 읽으므로 같은 빌드에서 켜고 끌 수 있다. Google, 카카오 버튼은 자리만 있고 SDK 연동 전이라 비활성이다(`GOOGLE_CLIENT_ID`, `KAKAO_JS_KEY`가 없으면 "설정 없음").
 - **업로드**(`src/api/upload.ts`): 본문(최대 200MB)은 Next 프록시를 거치지 않고 브라우저가 백엔드로 바로 보낸다. 백엔드 출처는 `NEXT_PUBLIC_API_ORIGIN`(기본 `http://localhost:8080`, 빌드 때 정해진다)이고 백엔드 CORS가 웹 출처를 허용해야 한다. 업로드 외의 호출은 같은 출처 `/api`를 쓴다. fetch는 보내는 쪽 진행률을 주지 않아 XMLHttpRequest의 `upload.onprogress`로 진행률을 보이고 취소(abort)를 둔다. 토큰은 session의 메모리에서 읽고(`session.token()`), 만료가 1분 안이면 먼저 갱신하며, 401이면 갱신 단일화를 거쳐 한 번만 다시 보낸다. 서버 오류 본문의 `message`를 그대로 보여 준다.
 - **보내기 전 확인**(`src/lib/uploadRules.ts`): 형식(확장자)과 크기, 제목 100자, 캡션 300자를 브라우저에서 먼저 본다. 백엔드(`application.yml`, `UploadFormat`, `*Dtos`)와 중복이므로 값을 바꾸면 함께 바꾼다. 최종 검사는 서버가 한다.
-- **로그인 요구**: `/upload`, `/me/uploads`는 로그아웃 상태면 `/login?next=<지금 주소>`로 보낸다. `next`는 같은 출처의 상대 경로만 받는다(`safeNext`, 오픈 리다이렉트 방지).
+- **로그인 요구**: `/upload`, `/me/uploads`, `/me/profile`은 로그아웃 상태면 `/login?next=<지금 주소>`로 보낸다. `next`는 같은 출처의 상대 경로만 받는다(`safeNext`, 오픈 리다이렉트 방지).
 - **이 곡 부르기**: 완료된 트랙 상세에 `/upload?tab=clips&trackId=ID` 링크가 있다. 클립 폼은 그 곡을 미리 골라 둔다. 부른 곡 후보는 검색이 없어 최근 완료된 트랙 50개와 그 곡이다.
 - **처리 상태**: 업로드가 끝나면 `/me/uploads`로 간다. `/api/me/tracks`, `/api/me/clips`(최근 50개, 실패 사유 포함)를 보여 주고, `PROCESSING`이 있으면 3초마다 다시 가져오며 모두 끝나면 멈춘다. 탭이 숨겨진 동안에는 가져오지 않는다.
-- 알려진 한계: 개발용 로그인만 실제로 동작한다. 프로필 수정은 아직 없다. 업로드는 이어 올리기를 하지 않아 끊기면 처음부터 다시 보낸다. 401 뒤 재시도도 파일 전체를 다시 보낸다. 영상 길이(60초)와 소리 유무는 서버만 확인한다. 브라우저 확인은 헤드리스 Chrome으로 했고 실제 기기에서는 해 보지 않았다.
+- **프로필 수정**(`/me/profile`): 헤더의 사진을 누르면 내 프로필(`/users/[id]`)로 가고, 로그인한 본인에게만 보이는 "프로필 수정" 링크로 들어간다. 헤더에 글자 링크를 따로 두지 않아 폰에서도 헤더가 한 줄이다. 이름(`PATCH /api/me`, 앞뒤 공백을 뺀 1~50자. Java와 JS 모두 UTF-16 단위로 센다)과 사진(`PUT`, `DELETE /api/me/avatar`, jpg, png, webp 5MB)을 바꾼다. 셋 다 같은 출처 `/api`를 거쳐 `useAuth().api`로 보낸다. 4.4MB PNG가 rewrites 중계를 통과하는 것을 확인했다. 고른 사진은 `URL.createObjectURL`로 미리 보이고, 지우기는 한 번 확인한다. 성공하면 응답의 사용자를 `session.setUser`로 넣어 헤더를 바로 바꾸고 `router.refresh()`로 서버 화면을 다시 받는다. 사진 주소의 `?v=`가 바뀌어 캐시된 옛 사진이 남지 않는다.
+- 알려진 한계: 개발용 로그인만 실제로 동작한다. 업로드는 이어 올리기를 하지 않아 끊기면 처음부터 다시 보낸다. 401 뒤 재시도도 파일 전체를 다시 보낸다. 영상 길이(60초)와 소리 유무는 서버만 확인한다. 브라우저 확인은 헤드리스 Chrome으로 했고 실제 기기에서는 해 보지 않았다.
 
 ### 환경변수(웹)
 웹은 환경변수를 `web/src/lib/env.ts`에서만 읽는다. 이 표는 그 파일의 `ENV_VARS`와 같아야 하고, `env.test.ts`가 이름, 범위, 기본값을 비교한다. 다른 파일에서 `process.env`를 읽으면 테스트가 실패한다.

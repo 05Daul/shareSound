@@ -9,7 +9,8 @@ import java.time.Instant;
 public final class UserDtos {
     private UserDtos() {}
 
-    public record RenameRequest(@NotBlank @Size(max = 50) String name) {}
+    /** 실제 규칙은 앞뒤 공백을 뺀 1~50자다(UserService.rename). min = 1은 스펙에 minLength 1을 적기 위한 것이다. */
+    public record RenameRequest(@NotBlank @Size(min = 1, max = 50) String name) {}
 
     /** 트랙, 클립, 로그인 응답에 들어가는 작성자 정보. 저장소 키는 내보내지 않는다. */
     public record UserResponse(long id, @NotNull String name, @Schema(nullable = true) String avatarUrl) {

@@ -22,6 +22,8 @@ export type Session = {
   /** 성공하면 null, 실패하면 보여 줄 문구. */
   signInDev: (name: string) => Promise<string | null>;
   signOut: () => Promise<void>;
+  /** 이름이나 사진을 바꾼 뒤 서버가 돌려준 사용자로 바꾼다. 로그인 상태가 아니면 아무것도 하지 않는다. */
+  setUser: (user: UserResponse) => void;
   /** openapi-fetch의 fetch 자리에 넣는다. 토큰을 붙이고, 401이면 한 번 갱신한 뒤 다시 보낸다. */
   fetch: (request: Request) => Promise<Response>;
   /** fetch를 거치지 않는 요청(업로드 XHR)에 붙일 현재 액세스 토큰. 진행 중인 갱신이 있으면 기다린다. */
@@ -117,6 +119,9 @@ export function createSession({
     async signOut() {
       set({ status: "signedOut" }, null);
       await post("/auth/logout").catch(() => undefined);
+    },
+    setUser(user) {
+      if (state.status === "signedIn") set({ status: "signedIn", user }, accessToken);
     },
     async fetch(request) {
       if (refreshing) await refreshing;
