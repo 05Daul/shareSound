@@ -37,4 +37,5 @@ out/
 .vscode/
 
 ### shareSound ###
-storage/
+# 업로드 저장소(backend/storage)만 무시한다. 앞의 /가 없으면 소스 패키지 com/sharesound/storage/까지 무시된다.
+/storage/
