@@ -1,7 +1,9 @@
 package com.sharesound.clip;
 
-import com.sharesound.user.UserDtos.UserResponse;
 import com.sharesound.track.TrackStatus;
+import com.sharesound.user.UserDtos.UserResponse;
+import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
 
@@ -9,15 +11,17 @@ public final class ClipDtos {
     private ClipDtos() {}
 
     /** 업로드 요청의 meta 부분. 길이와 썸네일은 서버가 영상에서 직접 구한다. 둘 다 선택이다. */
-    public record ClipMeta(@Size(max = 300) @io.swagger.v3.oas.annotations.media.Schema(nullable = true) String caption, @io.swagger.v3.oas.annotations.media.Schema(nullable = true) Long trackId) {}
+    public record ClipMeta(@Size(max = 300) @Schema(nullable = true) String caption, @Schema(nullable = true) Long trackId) {}
 
     /**
      * videoUrl과 thumbnailUrl은 READY일 때만 있다. failureReason은 소유자 목록에서만 채운다.
      * trackId는 부른 곡이며 비어 있을 수 있다.
      */
     public record ClipResponse(
-            Long id, @io.swagger.v3.oas.annotations.media.Schema(nullable = true) String caption, int durationSec, long views, Instant createdAt, UserResponse user,
-                   @io.swagger.v3.oas.annotations.media.Schema(nullable = true) Long trackId, TrackStatus status, @io.swagger.v3.oas.annotations.media.Schema(nullable = true) String videoUrl, @io.swagger.v3.oas.annotations.media.Schema(nullable = true) String thumbnailUrl, @io.swagger.v3.oas.annotations.media.Schema(nullable = true) String failureReason) {
+            long id, @Schema(nullable = true) String caption, int durationSec, long views, @NotNull Instant createdAt,
+            @NotNull UserResponse user, @Schema(nullable = true) Long trackId, @NotNull TrackStatus status,
+            @Schema(nullable = true) String videoUrl, @Schema(nullable = true) String thumbnailUrl,
+            @Schema(nullable = true) String failureReason) {
 
         static ClipResponse from(Clip c, boolean forOwner) {
             boolean ready = c.getStatus() == TrackStatus.READY;

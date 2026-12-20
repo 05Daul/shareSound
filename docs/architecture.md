@@ -121,7 +121,7 @@ common/    예외 처리, PageResponse, Paging
 - **`OpenApiSpecTest`가 파일이 코드와 같은지 확인한다.** API 모양을 바꾸고 파일을 갱신하지 않으면 테스트가 실패한다. 갱신: `cd backend && ./gradlew test -Popenapi.update --tests '*OpenApiSpecTest'` 후 파일을 함께 커밋한다.
 - 같은 테스트가 스펙에서 로그인이 필요하다고 한 경로만 토큰 없이 401인지(`SecurityConfig`와 일치), 스펙에 `*Key` 필드가 없는지, 오류 본문이 `ErrorResponse`와 같은 모양인지 확인한다.
 - 스펙 규칙(`common/OpenApiConfig`): 로그인 필요 경로는 `@AuthenticationPrincipal Jwt` 파라미터가 있는 메서드로 판별해 bearer 인증을 단다. `operationId`는 `클래스+메서드`(`clipList`, `trackGet`)로 고정한다. 응답의 필드는 모두 필수이고(서버가 항상 내려보낸다), `@Schema(nullable = true)`를 단 필드는 "필수이면서 null 가능"이라 생성된 타입이 `string | null`이 된다. 요청의 필드는 null 가능 표시가 있으면 선택이다. 모든 경로에 `default` 오류 응답(`{"message"}`)을 단다. 파일 응답은 실제 미디어 형식(`video/mp4`, `audio/mpeg`, `image/jpeg` 등)을 적는다.
-- **응답에 `null`이 될 수 있는 필드를 추가하면 `@Schema(nullable = true)`를 단다.** 빠뜨리면 생성된 타입이 `null`을 빼먹어 거짓이 된다. 이를 자동으로 잡는 장치는 아직 없다.
+- **응답 필드는 null 가능 여부를 반드시 표시한다.** 원시 타입이 아닌 필드는 `@Schema(nullable = true)`나 `@NotNull` 중 하나를 단다. `ApiContractTest`가 이름이 `Response`로 끝나는 레코드를 모두 훑어 표시가 없거나 둘 다 있으면 레코드와 필드 이름을 대며 실패한다. 스펙의 모양 이름이 `Request`, `Meta`, `Response` 중 하나로 끝나는지도 확인해 다른 이름의 응답 레코드가 검사를 빠져나가지 못하게 한다. `@NotNull`은 스펙을 바꾸지 않는다. 이 검사는 표시를 강제할 뿐 표시가 맞는지는 확인하지 않는다. `@NotNull`을 단 필드가 실제로 null을 내보내는 실수는 잡지 못한다.
 - 개발용 로그인(`/api/auth/dev`)은 `dev` 프로파일에만 있으므로 스펙 파일에 없다.
 - **노출**: 스펙 주소 `/v3/api-docs`는 `dev`와 테스트에서만 열린다(`springdoc.api-docs.enabled`). 운영 기본값은 닫힘이다. 화면(Swagger UI)은 만들지 않는다.
 - 알려진 한계: multipart의 `meta` 파트가 JSON이라는 인코딩 정보는 스펙에 없다. `Range` 응답(206)은 적지 않았다.

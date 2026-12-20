@@ -1,7 +1,9 @@
 package com.sharesound.track;
 
 import com.sharesound.user.UserDtos.UserResponse;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.Arrays;
@@ -19,8 +21,9 @@ public final class TrackDtos {
      * failureReason은 소유자 목록에서만 채운다.
      */
     public record TrackResponse(
-            Long id, String title, int durationSec, List<Integer> waveform, long plays, Instant createdAt,
-            UserResponse user, TrackStatus status, @io.swagger.v3.oas.annotations.media.Schema(nullable = true) String audioUrl, @io.swagger.v3.oas.annotations.media.Schema(nullable = true) String coverUrl, @io.swagger.v3.oas.annotations.media.Schema(nullable = true) String failureReason) {
+            long id, @NotNull String title, int durationSec, @NotNull List<Integer> waveform, long plays, @NotNull Instant createdAt,
+            @NotNull UserResponse user, @NotNull TrackStatus status, @Schema(nullable = true) String audioUrl,
+            @Schema(nullable = true) String coverUrl, @Schema(nullable = true) String failureReason) {
 
         static TrackResponse from(Track t, boolean forOwner) {
             boolean ready = t.getStatus() == TrackStatus.READY;

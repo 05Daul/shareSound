@@ -51,7 +51,7 @@ web, mobile은 아직 없다. 모듈을 만들 때 아래 명령어를 실제 �
 - DB 스키마를 바꿀 때는 기존 마이그레이션을 고치지 않고 새 `V<번호>__*.sql`을 추가한다.
 - 프론트는 TypeScript만 쓰고 `any`를 쓰지 않는다. 스타일의 색, 간격, 크기는 `web/src/styles/tokens.css`의 CSS 변수로만 정하고 컴포넌트 CSS에 직접 쓰지 않는다.
 - 저장소 키(`*_key`)는 API 응답에 내보내지 않고 URL로 바꾼다. 엔티티 getter를 응답 필드에 그대로 복사하지 않는다(`avatarKey` 노출 이력, `ApiContractTest`가 막는다).
-- 응답에 null이 될 수 있는 필드에는 `@Schema(nullable = true)`를 단다. 빠뜨리면 스펙이 필수 필드로 적어 생성된 타입이 틀린다.
+- 응답 레코드(이름이 `Response`로 끝난다)의 원시 타입이 아닌 필드에는 null이 될 수 있으면 `@Schema(nullable = true)`, 아니면 `@NotNull`을 단다. 둘 다 없거나 둘 다 있으면 `ApiContractTest`가 실패한다.
 - 실수 이력이 생기면 이 항목에 한두 줄로 추가한다.
 
 ## 완료 기준
