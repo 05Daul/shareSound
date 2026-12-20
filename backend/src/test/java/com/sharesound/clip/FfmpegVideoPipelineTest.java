@@ -180,7 +180,7 @@ class FfmpegVideoPipelineTest {
     }
 
     @Test
-    void 썸네일은_가로_360의_JPEG다() throws Exception {
+    void 세로_영상의_썸네일은_짧은_변_540의_JPEG다() throws Exception {
         Path out = transcode(h264("t.mp4", "1080x1920", 30, 3), UploadFormat.MP4);
         Path thumb = dir.resolve("thumb.jpg");
         video.thumbnail(out, thumb, 3);
@@ -188,17 +188,28 @@ class FfmpegVideoPipelineTest {
         byte[] bytes = Files.readAllBytes(thumb);
         assertThat(bytes[0] & 0xFF).isEqualTo(0xFF);
         assertThat(bytes[1] & 0xFF).isEqualTo(0xD8);
-        assertThat(field(thumb, "v:0", "width")).isEqualTo("360");
-        assertThat(field(thumb, "v:0", "height")).isEqualTo("640");
+        assertThat(field(thumb, "v:0", "width")).isEqualTo("540");
+        assertThat(field(thumb, "v:0", "height")).isEqualTo("960");
         assertThat(bytes.length).isLessThan(100_000);
     }
 
     @Test
-    void 아주_짧은_영상도_썸네일을_만든다() throws Exception {
+    void 가로_영상의_썸네일은_높이가_540이다() throws Exception {
+        // 세로 포스터에 가운데를 잘라 채우므로 가로 영상은 높이가 포스터를 채운다.
+        Path out = transcode(h264("wide.mp4", "1920x1080", 30, 3), UploadFormat.MP4);
+        Path thumb = dir.resolve("wide.jpg");
+        video.thumbnail(out, thumb, 3);
+        assertThat(field(thumb, "v:0", "width")).isEqualTo("960");
+        assertThat(field(thumb, "v:0", "height")).isEqualTo("540");
+    }
+
+    @Test
+    void 아주_짧고_작은_영상의_썸네일은_키우지_않는다() throws Exception {
         Path out = transcode(h264("short.mp4", "360x640", 30, 1), UploadFormat.MP4);
         Path thumb = dir.resolve("short.jpg");
         video.thumbnail(out, thumb, 1);
-        assertThat(Files.size(thumb)).isPositive();
+        assertThat(field(thumb, "v:0", "width")).isEqualTo("360");
+        assertThat(field(thumb, "v:0", "height")).isEqualTo("640");
     }
 
     // ---- 거절 규칙 ----
