@@ -6,6 +6,7 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Base64;
 import javax.crypto.Mac;
 import javax.crypto.SecretKey;
@@ -47,7 +48,7 @@ public class PlayCounter {
     /** 이 재생을 세도 되면 기록을 남기고 true. 보는 사람을 먼저 본다(이미 센 사람의 재생이 IP 몫을 쓰지 않게). */
     @Transactional(propagation = Propagation.MANDATORY)
     public boolean admit(Kind kind, long itemId, Viewer viewer) {
-        Instant now = clock.instant();
+        Instant now = now();
         return take(kind, itemId, "VIEWER", viewer.id(), 1, now)
                 && take(kind, itemId, "IP", viewer.ip(), IP_LIMIT, now);
     }
@@ -56,7 +57,15 @@ public class PlayCounter {
     @Transactional
     public int purgeExpired() {
         return jdbc.sql("delete from play_limits where window_start <= :cutoff")
-                .param("cutoff", Timestamp.from(clock.instant().minus(WINDOW))).update();
+                .param("cutoff", Timestamp.from(now().minus(WINDOW))).update();
+    }
+
+    /**
+     * DB의 TIMESTAMP는 마이크로초까지 저장하며 그 아래를 반올림한다. Linux의 시계는 나노초까지 주므로 그대로 쓰면
+     * 저장한 창 시작이 비교 기준보다 살짝 커져, 정확히 1시간이 지난 재생을 세지 않는다. 쓰기 전에 마이크로초로 맞춘다.
+     */
+    private Instant now() {
+        return clock.instant().truncatedTo(ChronoUnit.MICROS);
     }
 
     private boolean take(Kind kind, long itemId, String scope, String value, int limit, Instant now) {

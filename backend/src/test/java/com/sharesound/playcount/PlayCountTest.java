@@ -18,6 +18,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Clock;
+import java.time.temporal.ChronoUnit;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -93,7 +94,8 @@ class PlayCountTest {
 
     @BeforeEach
     void resetClock() {
-        clock.set(Instant.now());
+        // Linux의 시계는 나노초까지 준다(DB TIMESTAMP는 마이크로초). 어느 OS에서 돌든 같은 조건으로 시험한다.
+        clock.set(Instant.now().truncatedTo(ChronoUnit.SECONDS).plusNanos(123_456_789));
     }
 
     // ---- 도우미 ----
