@@ -10,6 +10,8 @@ import com.sharesound.track.TrackDtos.TrackResponse;
 import com.sharesound.track.processing.AudioInfo;
 import com.sharesound.track.processing.AudioProcessor;
 import com.sharesound.media.MediaToolException;
+import com.sharesound.media.ImageProcessor;
+import com.sharesound.media.ImageUploads;
 import com.sharesound.media.InvalidMediaException;
 import com.sharesound.user.UserRepository;
 import java.io.IOException;
@@ -43,20 +45,22 @@ public class TrackService {
     private final UploadFiles files;
     private final UploadProperties limits;
     private final AudioProcessor audio;
+    private final ImageUploads imageUploads;
 
     public TrackService(TrackRepository tracks, ClipRepository clips, UserRepository users,
-                        UploadFiles files, UploadProperties limits, AudioProcessor audio) {
+                        UploadFiles files, UploadProperties limits, AudioProcessor audio, ImageUploads imageUploads) {
         this.tracks = tracks;
         this.clips = clips;
         this.users = users;
         this.files = files;
         this.limits = limits;
         this.audio = audio;
+        this.imageUploads = imageUploads;
     }
 
     /**
      * 크기, 형식, ffprobe 검증을 모두 통과한 뒤에만 저장소에 쓴다. 트랙은 PROCESSING으로 시작하고,
-     * 변환과 파형 계산은 워커가 맡는다. DB 저장이 실패하면 방금 쓴 파일을 지운다.
+     * 변환과 파형 계산은 워커가 맡는다. 커버는 JPEG로 다시 만들어 저장한다(EXIF 제거). DB 저장이 실패하면 방금 쓴 파일을 지운다.
      * 오래 걸리는 ffprobe 동안 DB 연결을 잡지 않도록 이 메서드는 트랜잭션으로 감싸지 않는다.
      */
     public TrackResponse upload(Long userId, TrackMeta meta, MultipartFile audioFile, MultipartFile cover) {
@@ -69,7 +73,7 @@ public class TrackService {
         String coverKey = null;
         try {
             audioKey = files.store("tracks/audio", audioFormat, audioFile);
-            if (coverFormat != null) coverKey = files.store("tracks/cover", coverFormat, cover);
+            if (coverFormat != null) coverKey = imageUploads.store("tracks/cover", cover, coverFormat, ImageProcessor.Kind.COVER);
             Track track = new Track(users.getReferenceById(userId), meta.title().trim(), audioKey, coverKey, info.durationSec());
             Track saved = tracks.saveAndFlush(track);
             return TrackResponse.from(tracks.findById(saved.getId()).orElseThrow(), true);

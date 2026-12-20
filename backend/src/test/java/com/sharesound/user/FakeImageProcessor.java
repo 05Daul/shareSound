@@ -12,7 +12,7 @@ import java.nio.file.Path;
 /** ffmpeg 없이 API를 시험하기 위한 가짜. 입력에 BADIMAGE가 들어 있으면 올바르지 않은 이미지로 본다. */
 public class FakeImageProcessor implements ImageProcessor {
     @Override
-    public void avatar(Path in, UploadFormat format, Path out) {
+    public void render(Path in, UploadFormat format, Path out, Kind kind) {
         try {
             if (new String(Files.readAllBytes(in), StandardCharsets.ISO_8859_1).contains("BADIMAGE")) {
                 throw new InvalidMediaException("올바른 이미지 파일이 아닙니다.");
