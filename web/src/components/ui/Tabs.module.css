@@ -1,0 +1,23 @@
+.tabs {
+  display: flex;
+  padding: var(--space-1);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+  border: var(--border);
+}
+
+.tab {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  min-height: var(--tap-min);
+  border-radius: var(--radius-md);
+  color: var(--color-muted);
+  font-weight: var(--weight-medium);
+  transition: background var(--duration-fast), color var(--duration-fast);
+}
+
+.tab[aria-current="page"] {
+  background: var(--accent);
+  color: var(--color-on-accent);
+}

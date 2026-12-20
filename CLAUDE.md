@@ -6,7 +6,9 @@ web, mobile은 아직 없다. 모듈을 만들 때 아래 명령어를 실제 �
 - DB 실행: `docker compose up -d db` (호스트 포트 15432. 다른 프로젝트와 겹치지 않게 골랐다)
 - 백엔드 실행(개발): `cd backend && SPRING_PROFILES_ACTIVE=dev ./gradlew bootRun` (dev 프로파일이 개발용 JWT 비밀키와 `/api/auth/dev` 로그인을 켠다)
 - 백엔드 테스트: `cd backend && ./gradlew test`
-- 웹 실행: `cd web && npm run dev`
+- 웹 실행: `cd web && npm run dev` (백엔드가 떠 있어야 한다. 주소는 `BACKEND_URL`, 기본 `http://localhost:8080`. 처음에는 `npm install`)
+- 웹 타입 생성: `cd web && npm run gen:api` (`docs/openapi.json`이 바뀌면 다시 만들어 함께 커밋. `npm run gen:api:check`가 어긋남을 잡는다)
+- 웹 테스트: `cd web && npm test`
 - 앱 실행: `cd mobile && npm start`
 - 훅 켜기(클론마다 한 번): `git config core.hooksPath .githooks`. 커밋 전에 비밀값, `.env`, 비밀키 파일, 업로드 저장소 파일을 막는다. 의도한 자리표시값은 줄 끝에 `secret-ok`.
 - API 스펙 갱신(API 모양을 바꿨을 때): `cd backend && ./gradlew test -Popenapi.update --tests '*OpenApiSpecTest'` 후 `docs/openapi.json`을 함께 커밋한다.
@@ -14,7 +16,7 @@ web, mobile은 아직 없다. 모듈을 만들 때 아래 명령어를 실제 �
 
 ## 구조
 - `backend/`: Java 21 + Spring Boot API 서버. 기능별 패키지(`user/`, `auth/`, `track/`, `clip/`, `storage/`)와 공용 패키지(`media/` ffmpeg 실행, `worker/` 처리 큐, `common/`). 스키마는 Flyway(`db/migration`)로만 바꾼다.
-- `web/`: 웹 프론트 (TypeScript, Next.js). 계획
+- `web/`: 웹 프론트 (TypeScript, Next.js). 1단계(읽기 전용 화면)까지 구현
 - `mobile/`: 앱 프론트 (TypeScript, React Native Expo). 계획
 - 상세 아키텍처: @docs/architecture.md
 - 웹과 앱이 공유하는 API 타입은 한 곳에서 관리하고 중복 정의하지 않는다. 원본은 `docs/openapi.json`(백엔드 코드에서 생성, 테스트가 일치를 확인)이고, 프론트 타입은 여기서 생성한다.
@@ -47,7 +49,7 @@ web, mobile은 아직 없다. 모듈을 만들 때 아래 명령어를 실제 �
 - 요청 범위를 벗어난 파일은 수정하지 않는다.
 - API 계약(요청/응답 모양)을 바꾸면 백엔드와 웹, 앱을 같은 작업에서 함께 맞추고 `docs/openapi.json`도 갱신한다.
 - DB 스키마를 바꿀 때는 기존 마이그레이션을 고치지 않고 새 `V<번호>__*.sql`을 추가한다.
-- 프론트는 TypeScript만 쓰고 `any`를 쓰지 않는다.
+- 프론트는 TypeScript만 쓰고 `any`를 쓰지 않는다. 스타일의 색, 간격, 크기는 `web/src/styles/tokens.css`의 CSS 변수로만 정하고 컴포넌트 CSS에 직접 쓰지 않는다.
 - 저장소 키(`*_key`)는 API 응답에 내보내지 않고 URL로 바꾼다. 엔티티 getter를 응답 필드에 그대로 복사하지 않는다(`avatarKey` 노출 이력, `ApiContractTest`가 막는다).
 - 응답에 null이 될 수 있는 필드에는 `@Schema(nullable = true)`를 단다. 빠뜨리면 스펙이 필수 필드로 적어 생성된 타입이 틀린다.
 - 실수 이력이 생기면 이 항목에 한두 줄로 추가한다.

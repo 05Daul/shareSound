@@ -120,12 +120,12 @@ common/    예외 처리, PageResponse, Paging
 - springdoc(`springdoc-openapi-starter-webmvc-api` 3.2.1, Boot 4.2.1에서 확인)가 컨트롤러와 `*Dtos` 레코드에서 스펙을 만든다.
 - **`OpenApiSpecTest`가 파일이 코드와 같은지 확인한다.** API 모양을 바꾸고 파일을 갱신하지 않으면 테스트가 실패한다. 갱신: `cd backend && ./gradlew test -Popenapi.update --tests '*OpenApiSpecTest'` 후 파일을 함께 커밋한다.
 - 같은 테스트가 스펙에서 로그인이 필요하다고 한 경로만 토큰 없이 401인지(`SecurityConfig`와 일치), 스펙에 `*Key` 필드가 없는지, 오류 본문이 `ErrorResponse`와 같은 모양인지 확인한다.
-- 스펙 규칙(`common/OpenApiConfig`): 로그인 필요 경로는 `@AuthenticationPrincipal Jwt` 파라미터가 있는 메서드로 판별해 bearer 인증을 단다. `operationId`는 `클래스+메서드`(`clipList`, `trackGet`)로 고정한다. `null` 가능 표시(`@Schema(nullable = true)`)가 없는 필드는 필수로 본다. 모든 경로에 `default` 오류 응답(`{"message"}`)을 단다. 파일 응답은 실제 미디어 형식(`video/mp4`, `audio/mpeg`, `image/jpeg` 등)을 적는다.
-- **응답에 `null`이 될 수 있는 필드를 추가하면 `@Schema(nullable = true)`를 단다.** 빠뜨리면 생성된 타입이 필수로 보아 거짓이 된다. 이를 자동으로 잡는 장치는 아직 없다.
+- 스펙 규칙(`common/OpenApiConfig`): 로그인 필요 경로는 `@AuthenticationPrincipal Jwt` 파라미터가 있는 메서드로 판별해 bearer 인증을 단다. `operationId`는 `클래스+메서드`(`clipList`, `trackGet`)로 고정한다. 응답의 필드는 모두 필수이고(서버가 항상 내려보낸다), `@Schema(nullable = true)`를 단 필드는 "필수이면서 null 가능"이라 생성된 타입이 `string | null`이 된다. 요청의 필드는 null 가능 표시가 있으면 선택이다. 모든 경로에 `default` 오류 응답(`{"message"}`)을 단다. 파일 응답은 실제 미디어 형식(`video/mp4`, `audio/mpeg`, `image/jpeg` 등)을 적는다.
+- **응답에 `null`이 될 수 있는 필드를 추가하면 `@Schema(nullable = true)`를 단다.** 빠뜨리면 생성된 타입이 `null`을 빼먹어 거짓이 된다. 이를 자동으로 잡는 장치는 아직 없다.
 - 개발용 로그인(`/api/auth/dev`)은 `dev` 프로파일에만 있으므로 스펙 파일에 없다.
 - **노출**: 스펙 주소 `/v3/api-docs`는 `dev`와 테스트에서만 열린다(`springdoc.api-docs.enabled`). 운영 기본값은 닫힘이다. 화면(Swagger UI)은 만들지 않는다.
 - 알려진 한계: multipart의 `meta` 파트가 JSON이라는 인코딩 정보는 스펙에 없다. `Range` 응답(206)은 적지 않았다.
-- TypeScript 생성기의 선택과 설정은 `web/`을 만들 때 정한다. 아직 실제 생성은 해 보지 않았다.
+- 웹은 이 파일에서 `openapi-typescript`로 타입을 만든다(`web/`의 `npm run gen:api`). 실제로 생성해 확인했다.
 
 ## 인증 방식
 클라이언트(웹, 앱)가 소셜 SDK로 로그인해 받은 토큰을 `/api/auth/social`로 보낸다. 서버는 제공자에게 검증하고 자체 JWT를 발급한다.
@@ -145,6 +145,17 @@ common/    예외 처리, PageResponse, Paging
 - 업로드 때 ffprobe로 동기 검증한다. 깨진 파일, 영상이 든 파일, 코덱이 확장자와 다른 파일, 길이가 범위 밖인 파일은 바로 400이다(커버 그림이 든 mp3, m4a는 통과). ffprobe를 쓸 수 없으면 503이다.
 - 클립 영상: mp4, mov(아이폰), webm(웹 녹화). 최대 200MB(`sharesound.upload.max-video`), 1~60초. 가로 세로 방향은 따지지 않는다(화면에서 9:16 포스터에 맞춰 보여 준다).
 - 클립 검증(ffprobe, 실패하면 바로 400): 영상 코덱은 h264, hevc, vp8, vp9만, 오디오는 aac, mp3, opus, vorbis만 받는다. 소리가 없는 영상, 영상 스트림이 없는 파일, 가로x세로가 4K(3840x2160)를 넘는 영상은 거절한다. 썸네일은 서버가 만든다.
+
+## 웹(`web/`)
+Next.js(App Router), TypeScript strict, `any` 금지(ESLint). 패키지는 정확한 버전으로 고정한다.
+
+- **API 타입**: `docs/openapi.json`에서 `src/api/schema.d.ts`를 생성해 커밋한다(`npm run gen:api`). `npm run gen:api:check`는 커밋된 파일이 스펙과 다르면 실패한다. 호출은 `openapi-fetch`로 하고 응답 타입은 직접 정의하지 않는다(`src/api/types.ts`는 생성 타입에 별칭만 단다).
+- **API 연결**: `next.config.ts`의 `rewrites`가 같은 출처의 `/api/*`를 `BACKEND_URL`로 넘긴다. API가 상대 주소(`/api/tracks/1/audio`)를 돌려주므로 `<audio>`, `<video>`, `<img>`가 그대로 쓰고 CORS가 필요 없다. 서버 컴포넌트는 백엔드를 직접 부르고, 브라우저는 `/api/*`를 부른다. Range 요청(206)이 프록시를 통과하는 것을 확인했다.
+- **화면**: `/`(트랙 | 클립 탭), `/tracks/[id]`, `/clips/[id]`, `/users/[id]`. 탭은 링크(`?tab=`)라 서버가 그리고 공유와 뒤로 가기가 그대로 된다. 목록은 첫 쪽을 서버가 그리고 "더 보기"로 이어 붙인다.
+- **공유 미리보기**: 상세 페이지를 서버에서 그려 `og:`와 `twitter:` 태그를 넣는다. 이미지와 `og:audio`, `og:video`는 절대 주소여야 해서 `SITE_URL`을 기준으로 바꾼다. 처리 중인 항목은 제목만 있고 미디어 주소는 없다.
+- **스타일**: CSS Modules와 **디자인 토큰(CSS 변수)**. 색, 간격, 글자 크기, 모양은 `src/styles/tokens.css`에서만 정하고 컴포넌트 CSS는 변수만 쓴다. 종류별 강조색은 `data-kind="audio|video"`가 `--accent`를 정하는 방식이라 컴포넌트가 색을 모른다. 재사용 컴포넌트는 `src/components/ui/`(Chip, Tabs, Button, Cover, Avatar, Waveform, Notice, LoadMoreButton).
+- **폰 크기 대응**: `viewport-fit=cover`와 `env(safe-area-inset-*)`, `100dvh`, 최소 터치 크기 44px, 글자 크기 `clamp()`, 포스터 격자 `auto-fill`. 파형은 너비에 맞춰 막대 수를 줄인다(최대값 기준으로 묶음).
+- 알려진 한계: 로그인, 업로드, 프로필 수정은 아직 없다(2단계). 브라우저 확인은 헤드리스 Chrome으로 했고 실제 기기에서는 해 보지 않았다.
 
 ## 화면 구조
 트랙/클립 탭으로 나눈다(A안). 음원은 청록 파형, 영상은 코랄 세로 포스터로 구분한다.
@@ -229,6 +240,7 @@ common/    예외 처리, PageResponse, Paging
 ## 결정 기록
 - 트랙과 클립 테이블 분리.
 - 영상은 서버에서 H.264 mp4로 변환한다. 처음에는 서버 변환 없이 클라이언트가 썸네일을 뽑는 안이었으나, 아이폰 HEVC가 브라우저에서 재생되지 않을 수 있고 원본이 커서 뒤집었다.
+- 웹 타입은 `docs/openapi.json`에서 생성하고 `gen:api:check`로 일치를 지킨다. 스타일은 CSS 변수(디자인 토큰)로만 정한다.
 - 프로필 사진과 트랙 커버는 서버가 JPEG로 다시 만든다(형식 검증, EXIF 제거). 사진은 정사각 256px, 커버는 긴 변 1024px 이하. 응답에는 저장소 키 대신 URL을 낸다.
 - 클립의 길이와 썸네일도 서버가 정한다(트랙의 길이와 파형과 같은 이유).
 - 세로 영상을 강제하지 않는다. 방향은 화면이 처리한다.

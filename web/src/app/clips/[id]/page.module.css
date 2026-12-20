@@ -1,0 +1,19 @@
+.info {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.caption {
+  font-size: var(--text-lg);
+  overflow-wrap: anywhere;
+}
+
+.stats {
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+
+.stats a {
+  color: var(--color-audio);
+}

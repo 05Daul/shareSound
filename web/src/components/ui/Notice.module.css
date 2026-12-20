@@ -1,0 +1,8 @@
+.notice {
+  padding: var(--space-5) var(--space-4);
+  border: var(--border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-muted);
+  text-align: center;
+}

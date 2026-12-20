@@ -1,0 +1,22 @@
+.header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: calc(var(--space-3) + var(--safe-top)) var(--gutter) var(--space-3);
+  background: var(--color-bg);
+  border-bottom: var(--border);
+}
+
+.logo {
+  display: block;
+  width: fit-content;
+  max-width: var(--content-max);
+  margin-inline: auto;
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: 800;
+}
+
+.logo b {
+  color: var(--color-audio);
+}

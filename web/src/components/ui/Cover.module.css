@@ -1,0 +1,22 @@
+.cover {
+  position: relative;
+  flex: none;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background: linear-gradient(145deg, var(--accent), var(--color-surface));
+  opacity: 1;
+}
+
+.cover[data-size="sm"] {
+  width: var(--cover-sm);
+  height: var(--cover-sm);
+}
+
+.cover[data-size="lg"] {
+  width: var(--cover-lg);
+  height: var(--cover-lg);
+}
+
+.image {
+  object-fit: cover;
+}
