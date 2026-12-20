@@ -1,0 +1,211 @@
+# 아키텍처
+
+## 목표
+음원(트랙)과 노래 영상(클립)을 올리고 공유한다. 웹과 앱이 같은 백엔드 API를 쓴다.
+
+## 구성
+```
+web (Next.js, TS) ─┐
+                   ├─ REST/JSON ─ backend (Spring Boot) ─ PostgreSQL
+mobile (Expo, TS) ─┘                        └─ 파일 저장소 (개발: 로컬 디스크, 배포: S3 계열)
+```
+
+| 모듈 | 기술 | 역할 |
+| --- | --- | --- |
+| `backend/` | Java 21, Spring Boot, JPA, Flyway | API, 인증, 업로드 처리, 메타데이터 저장 |
+| `web/` | TypeScript, Next.js | 웹 화면, 공유 링크 미리보기(서버 렌더링) |
+| `mobile/` | TypeScript, React Native(Expo) | 앱 화면 |
+| DB | PostgreSQL 16 (compose, 호스트 포트 15432) | 사용자, 트랙, 클립 메타데이터 |
+
+## 도메인
+트랙과 클립은 별도 모델이다. 재생 방식, 길이 제한, 처리 방식이 달라서 한 테이블에 `type`으로 합치지 않는다.
+
+- `users(id, name, email NULL, avatar_url, created_at)`
+- `social_accounts(id, user_id, provider, provider_user_id)`
+- `refresh_tokens(id, user_id, token_hash, expires_at, revoked)`
+- `tracks(id, user_id, title, audio_key, cover_key, duration_sec, waveform, plays, created_at)`
+- `clips(id, user_id, track_id NULL, caption, video_key, thumb_key NULL, duration_sec, views, status, attempts, processing_started_at, failure_reason, created_at)`
+
+`clips.track_id`는 비워 둘 수 있다(부른 곡을 고르지 않아도 올릴 수 있다). 곡을 지워도 그 곡을 부른 클립은 남고 연결만 끊긴다. `thumb_key`는 서버가 처리를 끝내야 생긴다.
+파일은 URL이 아니라 저장소 키(`*_key`)로 저장한다. 저장소를 바꿔도 DB를 고치지 않기 위해서다.
+
+## 백엔드 패키지
+`com.sharesound` 아래에 기능별로 나눈다.
+
+```
+user/      User, UserRepository
+auth/      소셜 로그인, 토큰 발급과 갱신, 제공자 검증기
+security/  JWT 발급, 보안 설정, CORS
+track/     Track, TrackService, TrackController, UploadFormat, UploadFiles(업로드 검사와 저장, 클립도 사용)
+  processing/  AudioProcessor, FfmpegAudioProcessor, TrackProcessor, WaveformBuilder
+clip/      Clip, ClipService, ClipController
+  processing/  VideoProcessor, FfmpegVideoProcessor, ClipProcessor
+media/     ToolRunner(ffmpeg 실행), ProcessingProperties, InvalidMediaException, MediaToolException
+worker/    ProcessingWorker(트랙과 클립 처리 큐를 주기적으로 돌린다)
+storage/   FileStorage (인터페이스), LocalFileStorage, 나중에 S3FileStorage
+common/    예외 처리, PageResponse, Paging
+```
+
+`FileStorage` 인터페이스 하나로 로컬과 S3를 바꾼다. 서비스 코드는 구현을 알지 못한다.
+
+## API (초안)
+| 메서드 | 경로 | 설명 |
+| --- | --- | --- |
+| GET | `/api/tracks` | 트랙 목록(최신순) |
+| POST | `/api/tracks` | 트랙 업로드 |
+| GET | `/api/tracks/{id}` | 트랙 상세 |
+
+### 트랙 API
+| 메서드 | 경로 | 인증 | 설명 |
+| --- | --- | --- | --- |
+| POST | `/api/tracks` | 필요 | multipart 업로드. 201. 트랙은 `PROCESSING`으로 시작 |
+| GET | `/api/tracks?page&size&userId` | 공개 | 완료(`READY`)된 트랙만 최신순. size는 기본 20, 최대 50. `userId`로 사용자별 |
+| GET | `/api/me/tracks?page&size` | 필요 | 내 트랙 전부(처리 중, 실패 포함, 실패 사유 포함) |
+| GET | `/api/tracks/{id}` | 공개 | 상세. 처리 중이어도 200이고 `status`로 알려 줌(공유 링크가 깨지지 않음) |
+| GET | `/api/tracks/{id}/audio` | 공개 | 스트리밍. `Range` 요청 지원(206). `READY`가 아니면 409 |
+| GET | `/api/tracks/{id}/cover` | 공개 | 커버 이미지 |
+| POST | `/api/tracks/{id}/play` | 공개 | 재생 수 +1. 204. `READY`가 아니면 409 |
+| DELETE | `/api/tracks/{id}` | 소유자 | 삭제. 남의 트랙은 403 |
+
+업로드 요청의 부분: `meta`(JSON `{title}`), `audio`(파일), `cover`(선택). 길이와 파형은 서버가 파일에서 구하므로 클라이언트가 보내지 않는다(보내도 무시).
+응답: `id, title, durationSec, waveform, plays, createdAt, user, status, audioUrl, coverUrl, failureReason`. `audioUrl`은 `READY`일 때만 있고, `waveform`은 `READY`가 되기 전에는 비어 있다. `failureReason`은 `/api/me/tracks`에서만 채운다. 저장소 키는 노출하지 않는다.
+
+### 클립 API
+| 메서드 | 경로 | 인증 | 설명 |
+| --- | --- | --- | --- |
+| POST | `/api/clips` | 필요 | multipart 업로드. 201. 클립은 `PROCESSING`으로 시작 |
+| GET | `/api/clips?page&size&userId&trackId` | 공개 | 완료(`READY`)된 클립만 최신순. `userId`, `trackId`는 둘 다, 하나만, 없이 쓸 수 있음 |
+| GET | `/api/me/clips?page&size` | 필요 | 내 클립 전부(처리 중, 실패 포함, 실패 사유 포함) |
+| GET | `/api/clips/{id}` | 공개 | 상세. 처리 중이어도 200이고 `status`로 알려 줌 |
+| GET | `/api/clips/{id}/video` | 공개 | 스트리밍. `Range` 지원(206). `READY`가 아니면 409 |
+| GET | `/api/clips/{id}/thumbnail` | 공개 | 썸네일(JPEG). 아직 없으면 404 |
+| POST | `/api/clips/{id}/view` | 공개 | 조회 수 +1. 204. `READY`가 아니면 409 |
+| DELETE | `/api/clips/{id}` | 소유자 | 삭제. 남의 클립은 403 |
+
+업로드 요청의 부분: `video`(파일), `meta`(선택, JSON `{caption?, trackId?}`). 길이와 썸네일은 서버가 구한다.
+`trackId`는 부른 곡이며 완료된 트랙이어야 한다(아니면 400).
+응답: `id, caption, durationSec, views, createdAt, user, trackId, status, videoUrl, thumbnailUrl, failureReason`. `videoUrl`, `thumbnailUrl`은 `READY`일 때만 있고, `failureReason`은 `/api/me/clips`에서만 채운다.
+
+### 인증 API
+| 메서드 | 경로 | 설명 |
+| --- | --- | --- |
+| POST | `/api/auth/social` | `{provider, token}` → `{accessToken, refreshToken, user}`. provider는 `google`, `kakao` |
+| POST | `/api/auth/refresh` | `{refreshToken}` → 새 토큰. 쓸 때마다 교체 |
+| POST | `/api/auth/logout` | `{refreshToken}` 폐기. 204 |
+| GET | `/api/me` | 내 정보. 로그인 필요 |
+| POST | `/api/auth/dev` | `{name}`으로 로그인. **dev 프로파일에서만 존재** |
+
+접근 규칙: `GET /api/tracks/**`, `GET /api/clips/**`와 `/api/auth/**`는 공개, 나머지는 `Authorization: Bearer <accessToken>`이 필요하다. 인증 실패는 401, 잘못된 요청은 400이고 본문은 `{"message": "..."}`이다.
+
+## 인증 방식
+클라이언트(웹, 앱)가 소셜 SDK로 로그인해 받은 토큰을 `/api/auth/social`로 보낸다. 서버는 제공자에게 검증하고 자체 JWT를 발급한다.
+
+- 액세스 토큰: JWT(HS256), 15분. 비밀키는 환경변수 `JWT_SECRET`(32바이트 이상).
+- 리프레시 토큰: 무작위 값, 30일. 서버에는 SHA-256 해시만 저장한다. 사용할 때마다 교체하고, 폐기된 토큰이 다시 오면 그 사용자의 모든 토큰을 폐기한다.
+- Google: ID 토큰의 서명(JWKS), 발급자, 대상(`GOOGLE_CLIENT_ID`), 만료를 확인한다.
+- Kakao: 액세스 토큰으로 카카오 서버를 조회하고 `app_id`가 `KAKAO_APP_ID`와 같은지 확인한다.
+- 새 제공자는 `SocialVerifier` 구현 하나를 `auth/SocialConfig`에 등록해 추가한다.
+- `users`와 `social_accounts`는 1:N이다. `(provider, provider_user_id)`는 유일하다.
+
+## 업로드 규칙
+- 트랙 음원: mp3, wav, m4a(AAC). 최대 100MB(`sharesound.upload.max-audio`). 길이 1초~60분.
+- 커버: jpg, png, webp. 최대 5MB. HEIC는 받지 않는다. 앱이 JPEG로 변환해 올린다.
+- 검증 순서: 크기(413), 확장자, 파일 앞부분 시그니처(400). 모두 통과한 뒤에만 저장소에 쓴다. 저장 파일의 확장자는 확인된 형식에서 정한다.
+- 길이와 파형은 서버가 구한다. 업로드 때 ffprobe로 길이를 읽고, 파형은 처리 단계에서 만든다(0~100 정수 100개). `READY` 전에는 화면이 평평한 막대를 그린다.
+- 업로드 때 ffprobe로 동기 검증한다. 깨진 파일, 영상이 든 파일, 코덱이 확장자와 다른 파일, 길이가 범위 밖인 파일은 바로 400이다(커버 그림이 든 mp3, m4a는 통과). ffprobe를 쓸 수 없으면 503이다.
+- 클립 영상: mp4, mov(아이폰), webm(웹 녹화). 최대 200MB(`sharesound.upload.max-video`), 1~60초. 가로 세로 방향은 따지지 않는다(화면에서 9:16 포스터에 맞춰 보여 준다).
+- 클립 검증(ffprobe, 실패하면 바로 400): 영상 코덱은 h264, hevc, vp8, vp9만, 오디오는 aac, mp3, opus, vorbis만 받는다. 소리가 없는 영상, 영상 스트림이 없는 파일, 가로x세로가 4K(3840x2160)를 넘는 영상은 거절한다. 썸네일은 서버가 만든다.
+
+## 화면 구조
+트랙/클립 탭으로 나눈다(A안). 음원은 청록 파형, 영상은 코랄 세로 포스터로 구분한다.
+
+## 음원 저장 형식 분석
+공통 형식으로 저장해 용량을 줄일 수 있는지 분석했다. 아래 표는 비트레이트로 계산한 값이고, 실제 측정은 "음원 처리" 절의 측정값에 있다.
+
+| 입력 | 1분 크기 | 비고 |
+| --- | --- | --- |
+| wav(스테레오 44.1kHz 16비트) | 약 10.6MB | 모노면 약 5.3MB |
+| AAC 256kbps | 약 1.9MB | wav의 약 1/5.5 |
+| AAC 192kbps | 약 1.4MB | wav의 약 1/7.3 |
+| AAC 128kbps | 약 0.96MB | wav의 약 1/11 |
+
+4분짜리 wav 1000곡은 약 42GB이고, AAC 256kbps면 약 7.7GB, 192kbps면 약 5.8GB다.
+
+**권고**
+- **wav만 변환한다.** mp3와 m4a는 이미 손실 압축이라 다시 인코딩하면 화질이 더 떨어진다(세대 손실). 그대로 둔다.
+- **변환 대상은 m4a(AAC-LC) 256kbps.** 웹, iOS, 안드로이드가 모두 재생한다. 저장되는 형식은 mp3와 m4a 둘뿐이 된다. AAC 256kbps가 원음과 구분하기 어렵다는 것은 일반적인 오디오 업계 통념이며 이 프로젝트에서 직접 청취로 확인한 것은 아니다. 출시 전 실제 곡으로 들어 보고 192kbps까지 낮출지 정한다.
+- **FLAC은 맞지 않는다.** 무손실이라 크기가 wav의 대략 절반 수준에 그친다.
+- **Opus는 미룬다.** 같은 품질에서 더 작지만 Safari 쪽 재생 지원이 버전마다 달라 위험하다.
+- **서버에서 ffmpeg로 비동기 변환한다.** 브라우저용 ffmpeg.wasm은 용량이 크고 앱에서는 쓸 수 없다. 배포 이미지에 ffmpeg를 넣어야 한다. 이때 `ffprobe`로 길이도 검증하고 파형을 서버에서 만들 수 있어 클라이언트 값에 의존하는 한계가 사라진다.
+- **필요한 설계**: `tracks.status`(PROCESSING, READY, FAILED) 컬럼과 새 마이그레이션. 목록은 READY만 보여준다. 변환에 성공하면 원본 wav를 지우고, 실패하면 원본을 남긴다.
+- **트레이드오프**: 원본 wav를 지우면 무손실 다운로드를 제공할 수 없다. 이 서비스의 MVP 범위에는 다운로드가 없다.
+
+## 음원 처리 (구현됨)
+업로드 직후 트랙은 `PROCESSING`이고, 워커가 변환과 파형 계산을 끝내면 `READY`가 된다.
+
+```
+업로드 → 크기, 형식 검사 → ffprobe 동기 검증(실패 시 400) → 원본 저장, 행 생성(PROCESSING) → 201
+워커(5초마다) → 선점 → 원본을 임시 폴더로 복사 → wav면 m4a로 변환 → 파형 계산 → READY(원본 wav 삭제)
+```
+
+- **큐는 DB다.** `status`, `attempts`, `processing_started_at`, `failure_reason` 컬럼(`V3`). 워커는 `PROCESSING` 행을 최대 2개씩 집는다.
+- **선점은 조건부 UPDATE 한 번이다.** 아직 `PROCESSING`이고 선점 시각이 비었거나 30분보다 오래된 행만 잡힌다. 서버가 여러 대여도 같은 행을 둘이 잡지 못한다. 서버가 죽으면 30분 뒤 다시 집힌다.
+- **재실행해도 결과가 같다.** 변환 결과 키는 `tracks/audio/derived/{id}.m4a`로 고정이고 덮어쓴다. 완료, 실패, 해제는 모두 `status = PROCESSING`일 때만 갱신한다.
+- **재시도는 3회까지다.** 실패하면 선점을 풀어 다음 주기에 다시 집고, 3회째도 실패하면 `FAILED`로 두며 원본은 보존한다. 재시도 버튼은 없다. 사용자는 삭제 후 다시 올린다.
+- **처리 중에 삭제되면** 완료 갱신이 0행이라 방금 만든 결과 파일을 지우고 끝낸다.
+- **wav만 변환한다.** AAC-LC, 스테레오 256kbps(모노는 128kbps), 48kHz 초과는 48kHz로 낮춘다. `+faststart`로 Range 재생이 바로 시작되게 한다. mp3와 m4a는 다시 인코딩하지 않고 파형만 만든다.
+- **파형**은 8kHz 모노로 디코딩해 10ms 블록의 최대 진폭을 모으고, 100개 구간으로 묶어 가장 큰 값이 100이 되게 맞춘다.
+- **ffmpeg 보안.** 쉘 없이 인자 배열로 실행하고, 입력 형식을 확인된 값으로 고정하며(`-f wav` 등), 파일 외 프로토콜을 막고(`-protocol_whitelist file`), 실행 시간을 10분으로 제한한다. 파일 안에 심은 재생목록이나 URL을 따라가지 않게 하려는 것이다. 운영에서는 비루트 사용자와 자원 제한이 있는 컨테이너에서 돌린다.
+- **환경.** `ffmpeg`와 `ffprobe`가 PATH에 있어야 한다(`sharesound.processing.ffmpeg-path`, `ffprobe-path`로 바꿀 수 있다). 없으면 업로드가 503이다. 배포 이미지에 넣어야 한다.
+- **설정**: `sharesound.processing.enabled`(워커 켜기, 기본 켬), `max-attempts`, `stale-after`, `concurrency`, `tool-timeout`.
+
+### 측정값
+`scripts/compare-audio.sh <wav>`로 같은 비교를 다시 할 수 있다. 아래는 4분짜리 합성 스테레오 신호(40.4MB wav)로 잰 값이다. 합성 신호는 실제 음악보다 압축이 잘 되므로 실제 곡에서는 압축비가 더 낮게 나올 수 있다. 음질은 도구로 증명할 수 없어 사람이 직접 들어 보고 정해야 한다.
+
+| 비트레이트 | 크기 | 압축비 | 길이 오차 | 음량 차이 | 변환 시간 |
+| --- | --- | --- | --- | --- | --- |
+| 128k | 3.70MB | 10.9배 | 0ms | -0.10 LU | 약 2.7초 |
+| 192k | 5.54MB | 7.3배 | 0ms | -0.10 LU | 약 3.1초 |
+| 256k | 6.29MB | 6.4배 | 0ms | -0.10 LU | 약 4.9초 |
+
+실제 서버에서 40MB wav를 올리면 약 10초 안에 `READY`가 됐고(워커 주기 대기 포함), 저장된 파일은 6.29MB였다.
+
+## 영상(클립) 처리
+음원과 같은 구조다. 업로드 직후 `PROCESSING`이고 워커가 변환과 썸네일 생성을 끝내면 `READY`가 된다. 선점, 재시도, 멱등성 규칙은 "음원 처리"와 같다.
+
+```
+업로드 → 크기, 형식 검사 → ffprobe 동기 검증(실패 시 400) → 원본 저장, 행 생성(PROCESSING) → 201
+워커 → 선점 → 원본을 임시 폴더로 복사 → H.264 mp4로 변환 → 썸네일 생성 → READY(원본 삭제)
+```
+
+- **영상은 반드시 변환한다.** 아이폰이 녹화하는 HEVC는 브라우저별 재생 지원이 갈리고 원본이 크기 때문이다(60초 영상이 원본 86.9MB, 변환본 10.4MB로 측정). 음원과 달리 변환 없이 두는 경우가 없다.
+- **변환 설정**: H.264(libx264, `veryfast`, `crf 23`, high), 8비트 `yuv420p`, 짧은 변이 720px을 넘으면 720px로 줄이고 짝수로 맞춘다. 30fps를 넘으면 30fps로 낮추고 그 이하는 그대로 둔다. 오디오는 AAC 128kbps 스테레오. 회전 메타데이터는 ffmpeg가 먼저 적용한다. `+faststart`로 Range 재생이 바로 시작되게 한다.
+- **썸네일**: 변환본의 1초 지점(영상이 짧으면 중간)에서 가로 360px JPEG 한 장.
+- **저장 키**: `clips/video/derived/{id}.mp4`, `clips/thumb/{id}.jpg`로 고정하고 덮어쓴다.
+- **동시 처리**: 영상은 CPU를 많이 써서 `sharesound.processing.clip-concurrency`(기본 1)로 트랙과 따로 제한한다.
+- **ffmpeg 보안**: 음원과 같다. 쉘 없이 실행, 입력 형식 고정, 파일 외 프로토콜 차단, 실행 시간 10분 제한. 영상은 허용 코덱 목록으로 디코더도 제한한다.
+- **한계**: HDR(HLG, 돌비 비전)로 녹화한 영상을 8비트 SDR로 단순 변환하므로 색이 바랠 수 있다. 톤 매핑은 아직 하지 않는다. 실제 아이폰 영상으로 확인이 필요하다.
+
+### 측정값
+60초 영상, 1080x1920 30fps(합성 영상, 이 PC). 합성 영상이라 실제 촬영물과 다를 수 있다.
+
+| 입력 | 입력 크기 | 변환본 | 변환 시간 |
+| --- | --- | --- | --- |
+| H.264 mp4 | 86.9MB | 10.4MB | 3.7초 |
+| HEVC mov | 58.2MB | 9.1~9.4MB | 3.8초 |
+
+실제 서버에서 58.2MB HEVC mov를 올리면 약 9초 안에 `READY`가 됐다(워커 주기 대기 포함). 변환본은 h264, 720x1280, yuv420p, aac였다.
+
+## 결정 기록
+- 트랙과 클립 테이블 분리.
+- 영상은 서버에서 H.264 mp4로 변환한다. 처음에는 서버 변환 없이 클라이언트가 썸네일을 뽑는 안이었으나, 아이폰 HEVC가 브라우저에서 재생되지 않을 수 있고 원본이 커서 뒤집었다.
+- 클립의 길이와 썸네일도 서버가 정한다(트랙의 길이와 파형과 같은 이유).
+- 세로 영상을 강제하지 않는다. 방향은 화면이 처리한다.
+- 소리가 없는 영상은 거절한다. 노래 영상이 목적이라서다.
+- 클립은 부른 곡(`trackId`)을 선택으로 받는다.
+- wav는 AAC(m4a)로 변환해 저장하고 원본은 지운다. mp3와 m4a는 그대로 둔다.
+- 길이와 파형은 클라이언트가 아니라 서버가 정한다.
+- 큐는 DB와 조건부 UPDATE로 구현한다(별도 메시지 큐 없음).
+- 파일 저장소는 인터페이스로 추상화.
+- 로그인은 소셜(Google, Kakao)만 둔다. 이메일 비밀번호는 MVP에서 제외. Apple은 iOS 출시 전에 추가한다.
+- 세션 없이 JWT만 쓴다(stateless).
