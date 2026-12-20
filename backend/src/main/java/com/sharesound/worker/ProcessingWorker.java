@@ -3,6 +3,7 @@ package com.sharesound.worker;
 import com.sharesound.clip.ClipRepository;
 import com.sharesound.clip.processing.ClipProcessor;
 import com.sharesound.media.ProcessingProperties;
+import com.sharesound.playcount.PlayCounter;
 import com.sharesound.track.TrackRepository;
 import com.sharesound.track.processing.TrackProcessor;
 import jakarta.annotation.PreDestroy;
@@ -29,16 +30,18 @@ public class ProcessingWorker {
     private final TrackProcessor trackProcessor;
     private final ClipProcessor clipProcessor;
     private final ProcessingProperties props;
+    private final PlayCounter playCounter;
     private final ExecutorService trackPool;
     private final ExecutorService clipPool;
 
     public ProcessingWorker(TrackRepository tracks, ClipRepository clips, TrackProcessor trackProcessor,
-                            ClipProcessor clipProcessor, ProcessingProperties props) {
+                            ClipProcessor clipProcessor, ProcessingProperties props, PlayCounter playCounter) {
         this.tracks = tracks;
         this.clips = clips;
         this.trackProcessor = trackProcessor;
         this.clipProcessor = clipProcessor;
         this.props = props;
+        this.playCounter = playCounter;
         this.trackPool = pool(props.concurrency(), "track-processing");
         this.clipPool = pool(props.clipConcurrency(), "clip-processing");
     }
@@ -57,6 +60,12 @@ public class ProcessingWorker {
         CompletableFuture<Integer> trackRun = CompletableFuture.supplyAsync(this::runOnce);
         runClipsOnce();
         trackRun.join();
+    }
+
+    /** 재생 수 중복 제거 기록 중 창이 끝난 것을 지운다. 지운 뒤에 다시 돌려도 결과가 같다. */
+    @Scheduled(fixedDelayString = "${sharesound.play-count.purge-interval:10m}")
+    void purgePlayLimits() {
+        if (props.enabled()) playCounter.purgeExpired();
     }
 
     /** 트랙을 한 번 집어서 끝날 때까지 기다린다. 처리한 트랙 수를 돌려준다. */

@@ -7,6 +7,9 @@ import com.sharesound.common.PageResponse;
 import com.sharesound.track.TrackDtos.TrackMeta;
 import com.sharesound.track.TrackDtos.TrackResponse;
 import com.sharesound.track.UploadFiles.StoredFile;
+import com.sharesound.playcount.PlayViewers;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpStatus;
@@ -21,9 +24,11 @@ import org.springframework.web.multipart.MultipartFile;
 @RequestMapping("/api/tracks")
 public class TrackController {
     private final TrackService service;
+    private final PlayViewers viewers;
 
-    public TrackController(TrackService service) {
+    public TrackController(TrackService service, PlayViewers viewers) {
         this.service = service;
+        this.viewers = viewers;
     }
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -62,8 +67,8 @@ public class TrackController {
 
     @PostMapping("/{id}/play")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void play(@PathVariable Long id) {
-        service.play(id);
+    void play(@PathVariable Long id, HttpServletRequest request, HttpServletResponse response) {
+        service.play(id, viewers.resolve(request, response));
     }
 
     @DeleteMapping("/{id}")

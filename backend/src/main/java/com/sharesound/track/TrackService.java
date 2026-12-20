@@ -13,6 +13,8 @@ import com.sharesound.media.MediaToolException;
 import com.sharesound.media.ImageProcessor;
 import com.sharesound.media.ImageUploads;
 import com.sharesound.media.InvalidMediaException;
+import com.sharesound.playcount.PlayCounter;
+import com.sharesound.playcount.PlayCounter.Viewer;
 import com.sharesound.user.UserRepository;
 import java.io.IOException;
 import java.io.InputStream;
@@ -46,9 +48,11 @@ public class TrackService {
     private final UploadProperties limits;
     private final AudioProcessor audio;
     private final ImageUploads imageUploads;
+    private final PlayCounter playCounter;
 
     public TrackService(TrackRepository tracks, ClipRepository clips, UserRepository users,
-                        UploadFiles files, UploadProperties limits, AudioProcessor audio, ImageUploads imageUploads) {
+                        UploadFiles files, UploadProperties limits, AudioProcessor audio, ImageUploads imageUploads,
+                        PlayCounter playCounter) {
         this.tracks = tracks;
         this.clips = clips;
         this.users = users;
@@ -56,6 +60,7 @@ public class TrackService {
         this.limits = limits;
         this.audio = audio;
         this.imageUploads = imageUploads;
+        this.playCounter = playCounter;
     }
 
     /**
@@ -150,9 +155,12 @@ public class TrackService {
         return files.stored(key, "커버 이미지");
     }
 
+    /** 셌든 안 셌든 결과는 같다(204). 숫자를 올리지 못하면(없음, 처리 중) 남긴 기록도 함께 취소된다. */
     @Transactional
-    public void play(Long id) {
-        if (tracks.incrementPlays(id) == 0) throw notReady(find(id));
+    public void play(Long id, Viewer viewer) {
+        if (playCounter.admit(PlayCounter.Kind.TRACK, id, viewer) && tracks.incrementPlays(id) == 1) return;
+        Track track = find(id);
+        if (track.getStatus() != TrackStatus.READY) throw notReady(track);
     }
 
     private static ApiException notReady(Track track) {

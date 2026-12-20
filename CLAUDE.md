@@ -42,6 +42,7 @@ web, mobile은 아직 없다. 모듈을 만들 때 아래 명령어를 실제 �
 - 업로드한 음원은 `PROCESSING`으로 시작하고 워커가 변환과 파형 계산 뒤 `READY`로 바꾼다. wav는 m4a(AAC)로 바뀌고 원본은 지워진다. 공개 목록은 `READY`만 보여준다. 길이와 파형은 서버가 정한다.
 - 로컬에 `ffmpeg`와 `ffprobe`가 필요하다(`brew install ffmpeg`). 없으면 업로드가 503이고, 실제 ffmpeg 테스트(`FfmpegPipelineTest`, `FfmpegVideoPipelineTest`, `FfmpegClipEndToEndTest`)는 건너뛴다.
 - 트랙과 클립의 상태를 바꾸는 DB 갱신은 모두 조건부(`status = PROCESSING`일 때만)로 쓴다. 워커는 재실행과 동시 실행에도 안전해야 한다.
+- 재생 수와 조회 수는 `PlayCounter`를 거쳐서만 올린다(보는 사람 1시간 1번, IP 1시간 10번, 웹은 5초 재생 후). Next는 `X-Forwarded-For`를 붙이지 않으므로 운영에서는 웹 서버 앞 중계가 붙이고, `TRUSTED_PROXIES`는 백엔드에 직접 붙는 주소로 정한다.
 - 변환 비교: `scripts/compare-audio.sh <wav>`.
 - 트랙 음원은 mp3, wav, m4a. 커버는 jpg, png, webp. 형식은 확장자와 파일 앞부분을 모두 확인한다.
 - 저장 키의 확장자는 사용자가 준 이름이 아니라 확인된 형식에서 정한다. 클라이언트의 Content-Type은 믿지 않는다.

@@ -41,7 +41,8 @@ track/     Track, TrackService, TrackController, UploadFormat, UploadFiles(업�
 clip/      Clip, ClipService, ClipController
   processing/  VideoProcessor, FfmpegVideoProcessor, ClipProcessor
 media/     ToolRunner(ffmpeg 실행), ImageProcessor(프로필 사진), ProcessingProperties, InvalidMediaException, MediaToolException
-worker/    ProcessingWorker(트랙과 클립 처리 큐를 주기적으로 돌린다)
+worker/    ProcessingWorker(트랙과 클립 처리 큐를 주기적으로 돌린다. 재생 수 기록 정리도 맡는다)
+playcount/ PlayCounter(셀지 판정), PlayViewers(보는 사람과 익명 쿠키)
 storage/   FileStorage (인터페이스), LocalFileStorage, 나중에 S3FileStorage
 common/    예외 처리, PageResponse, Paging
 ```
@@ -64,7 +65,7 @@ common/    예외 처리, PageResponse, Paging
 | GET | `/api/tracks/{id}` | 공개 | 상세. 처리 중이어도 200이고 `status`로 알려 줌(공유 링크가 깨지지 않음) |
 | GET | `/api/tracks/{id}/audio` | 공개 | 스트리밍. `Range` 요청 지원(206). `READY`가 아니면 409 |
 | GET | `/api/tracks/{id}/cover` | 공개 | 커버 이미지 |
-| POST | `/api/tracks/{id}/play` | 공개 | 재생 수 +1. 204. `READY`가 아니면 409 |
+| POST | `/api/tracks/{id}/play` | 공개 | 재생 수 +1(중복 제거, "재생 수와 조회 수" 참고). 셌든 안 셌든 204. `READY`가 아니면 409 |
 | DELETE | `/api/tracks/{id}` | 소유자 | 삭제. 남의 트랙은 403 |
 
 업로드 요청의 부분: `meta`(JSON `{title}`), `audio`(파일), `cover`(선택). 길이와 파형은 서버가 파일에서 구하므로 클라이언트가 보내지 않는다(보내도 무시).
@@ -79,7 +80,7 @@ common/    예외 처리, PageResponse, Paging
 | GET | `/api/clips/{id}` | 공개 | 상세. 처리 중이어도 200이고 `status`로 알려 줌 |
 | GET | `/api/clips/{id}/video` | 공개 | 스트리밍. `Range` 지원(206). `READY`가 아니면 409 |
 | GET | `/api/clips/{id}/thumbnail` | 공개 | 썸네일(JPEG). 아직 없으면 404 |
-| POST | `/api/clips/{id}/view` | 공개 | 조회 수 +1. 204. `READY`가 아니면 409 |
+| POST | `/api/clips/{id}/view` | 공개 | 조회 수 +1(트랙 재생 수와 같은 규칙). 셌든 안 셌든 204. `READY`가 아니면 409 |
 | DELETE | `/api/clips/{id}` | 소유자 | 삭제. 남의 클립은 403 |
 
 업로드 요청의 부분: `video`(파일), `meta`(선택, JSON `{caption?, trackId?}`). 길이와 썸네일은 서버가 구한다.
@@ -137,6 +138,23 @@ common/    예외 처리, PageResponse, Paging
 - Kakao: 액세스 토큰으로 카카오 서버를 조회하고 `app_id`가 `KAKAO_APP_ID`와 같은지 확인한다.
 - 새 제공자는 `SocialVerifier` 구현 하나를 `auth/SocialConfig`에 등록해 추가한다.
 - `users`와 `social_accounts`는 1:N이다. `(provider, provider_user_id)`는 유일하다.
+
+## 재생 수와 조회 수
+트랙 재생 수와 클립 조회 수를 같은 사람이나 봇이 부풀리지 못하게 한다. 두 종류가 같은 규칙과 코드(`playcount/`)를 쓴다.
+
+- **보는 사람마다 1시간에 1번.** 로그인했으면 사용자 id, 아니면 익명 쿠키 `ss_viewer`(무작위 32바이트, httpOnly, SameSite=Lax, `Path=/api`, 1년, 운영에서 Secure)로 구분한다. 쿠키가 없거나 모양이 틀리면 백엔드가 새로 내려준다.
+- **같은 IP는 항목마다 1시간에 10번까지.** 쿠키를 버리며 반복하는 봇 대비다. 보는 사람을 먼저 보므로 이미 센 사람의 재생은 IP 몫을 쓰지 않는다.
+- **창은 마지막으로 센 때부터 1시간이다**(고정 시간 칸이 아니다). 고정 칸이면 10:59와 11:00의 재생을 둘 다 센다. 세지 않은 재생은 창을 늘리지 않는다.
+- **응답은 항상 204**이고 셌는지 알려 주지 않는다. `READY`가 아니면 409, 없으면 404이며 이때 남긴 기록도 함께 취소된다.
+- **잘못된 토큰은 401이다.** 다른 공개 경로와 같다(Spring의 bearer 필터). 웹은 401이면 한 번 갱신하고 다시 보낸다.
+- **저장**(`V5`, `play_limits`): 행 하나가 (종류, 항목 id, 범위 VIEWER|IP, 대상 해시)의 창 시작 시각과 횟수다. 판정은 행마다 조건부 UPDATE 한 번(창이 지났으면 새 창, 창 안이면 한도 미만일 때만 +1)과 `INSERT ... ON CONFLICT DO NOTHING` 한 번이고, 숫자 +1과 같은 트랜잭션이다. 같은 행을 동시에 고치면 DB가 줄을 세우고 뒤 요청은 바뀐 행으로 조건을 다시 보므로 서버가 여러 대여도 두 번 세지 않는다. H2(테스트)와 PostgreSQL에서 확인했다.
+- **해시**: 사용자 id, 쿠키, IP는 원문 대신 HMAC-SHA256을 저장한다. 키는 `JWT_SECRET`에서 용도 문자열로 따로 만든다(새 비밀값을 늘리지 않는다). IP는 경우의 수가 적어 솔트 없는 해시는 바로 역산되기 때문이다. `JWT_SECRET`을 바꾸면 기록이 리셋되는 효과뿐이고(최대 1시간), 기록은 1시간 남짓만 남는다.
+- **정리**: `ProcessingWorker`가 10분마다(`sharesound.play-count.purge-interval`) 창이 끝난 행을 지운다. 다시 돌려도 결과가 같다.
+- **원래 IP**: Tomcat `RemoteIpValve`(`server.request.header.forwarded.strategy: web-server`)가 신뢰하는 중계(`server.tomcat.remoteip.internal-proxies`, 환경변수 `TRUSTED_PROXIES`, 기본 `127.0.0.0/8, ::1/128`)에서 온 요청의 `X-Forwarded-For`만 오른쪽부터 읽어 신뢰 목록이 아닌 첫 주소를 쓴다. 신뢰하지 않는 곳에서 온 헤더는 무시한다.
+- **Next는 `X-Forwarded-For`를 붙이지 않는다**(실행해 확인). rewrites는 브라우저가 보낸 헤더를 그대로 넘기고 자기 앞의 주소는 더하지 않는다. 그래서 웹 서버 앞에 클라이언트 주소를 `X-Forwarded-For` 끝에 붙이는 중계(nginx `$proxy_add_x_forwarded_for`, 로드 밸런서)가 꼭 있어야 한다. 그 중계가 없으면 백엔드는 모든 익명 사용자를 웹 서버 주소 하나로 보고(항목마다 1시간 10번을 모두가 나눠 씀), 브라우저가 지어낸 헤더를 그대로 믿는다.
+- **웹**: `usePlayCount`가 실제로 5초 이상 재생했을 때 한 번만 보낸다. 재생 위치가 흐른 만큼만 더하므로 멈춘 시간과 탐색으로 건너뛴 구간은 들어가지 않는다. 로그인 상태면 토큰을 붙인다(`useAuth().api`).
+- **운영에서 정할 것**: 웹 서버 앞에 `X-Forwarded-For`를 붙이는 중계를 둔다. `TRUSTED_PROXIES`는 백엔드에 직접 붙는 곳(웹 서버, 그 사이의 로드 밸런서)의 주소로 바꾼다. 기본값(로컬 주소)은 웹 서버와 백엔드가 같은 호스트일 때만 맞다. 신뢰 목록이 넓으면 그 대역의 클라이언트가 헤더를 지어내 상한을 피할 수 있다.
+- 알려진 한계: IP를 여러 개 쓰는 봇(프록시 풀)은 막지 못한다. IP 상한에 막힌 재생도 보는 사람 기록은 남아, 그 사람은 1시간 동안 다시 세지 않는다. 같은 NAT 뒤의 여러 사람이 같은 항목을 들으면 1시간에 10번까지만 센다. 앱(모바일)은 아직 없어 5초 기준을 웹만 지킨다. API를 직접 부르면 5초를 기다리지 않아도 된다(서버가 재생 시간을 알 수 없다).
 
 ## 업로드 규칙
 - 트랙 음원: mp3, wav, m4a(AAC). 최대 100MB(`sharesound.upload.max-audio`). 길이 1초~60분.
@@ -295,3 +313,4 @@ Next.js(App Router), TypeScript strict, `any` 금지(ESLint). 패키지는 정�
 - API 스펙은 코드에서 만들고 `docs/openapi.json`에 저장해 테스트로 일치를 지킨다. 웹과 앱의 타입은 이 파일에서 만든다.
 - 로그인은 소셜(Google, Kakao)만 둔다. 이메일 비밀번호는 MVP에서 제외. Apple은 iOS 출시 전에 추가한다.
 - 세션 없이 JWT만 쓴다(stateless).
+- 재생 수와 조회 수는 보는 사람마다 1시간에 1번, IP마다 1시간에 10번까지 센다. 창은 마지막으로 센 때부터 잰다. 기록은 해시로 DB에 두고 워커가 지운다.

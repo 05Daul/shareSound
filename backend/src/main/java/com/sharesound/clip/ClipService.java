@@ -9,6 +9,8 @@ import com.sharesound.common.PageResponse;
 import com.sharesound.common.Paging;
 import com.sharesound.media.InvalidMediaException;
 import com.sharesound.media.MediaToolException;
+import com.sharesound.playcount.PlayCounter;
+import com.sharesound.playcount.PlayCounter.Viewer;
 import com.sharesound.track.Track;
 import com.sharesound.track.TrackRepository;
 import com.sharesound.track.TrackStatus;
@@ -43,15 +45,17 @@ public class ClipService {
     private final UploadFiles files;
     private final UploadProperties limits;
     private final VideoProcessor video;
+    private final PlayCounter playCounter;
 
     public ClipService(ClipRepository clips, TrackRepository tracks, UserRepository users,
-                       UploadFiles files, UploadProperties limits, VideoProcessor video) {
+                       UploadFiles files, UploadProperties limits, VideoProcessor video, PlayCounter playCounter) {
         this.clips = clips;
         this.tracks = tracks;
         this.users = users;
         this.files = files;
         this.limits = limits;
         this.video = video;
+        this.playCounter = playCounter;
     }
 
     /**
@@ -151,9 +155,12 @@ public class ClipService {
         return files.stored(key, "썸네일");
     }
 
+    /** 셌든 안 셌든 결과는 같다(204). 숫자를 올리지 못하면(없음, 처리 중) 남긴 기록도 함께 취소된다. */
     @Transactional
-    public void view(Long id) {
-        if (clips.incrementViews(id) == 0) throw notReady(find(id));
+    public void view(Long id, Viewer viewer) {
+        if (playCounter.admit(PlayCounter.Kind.CLIP, id, viewer) && clips.incrementViews(id) == 1) return;
+        Clip clip = find(id);
+        if (clip.getStatus() != TrackStatus.READY) throw notReady(clip);
     }
 
     private static ApiException notReady(Clip clip) {
