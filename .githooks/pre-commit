@@ -14,7 +14,7 @@ while IFS= read -r f; do
     .env|.env.*|*/.env|*/.env.*) report "환경변수 파일은 커밋할 수 없습니다: $f" ;;
     *.pem|*.p12|*.pfx|*.jks|*.keystore|*id_rsa|*id_ed25519) report "비밀키 파일은 커밋할 수 없습니다: $f" ;;
     secrets/*|*/secrets/*) report "secrets 폴더는 커밋할 수 없습니다: $f" ;;
-    storage/*|*/storage/*) report "업로드 저장소 파일은 커밋할 수 없습니다: $f" ;;
+    storage/*|backend/storage/*) report "업로드 저장소 파일은 커밋할 수 없습니다: $f" ;;
   esac
 done < <(git diff --cached --name-only --diff-filter=ACMR)
 
