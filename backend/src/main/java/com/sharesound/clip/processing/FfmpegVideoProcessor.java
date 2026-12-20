@@ -28,7 +28,8 @@ public class FfmpegVideoProcessor implements VideoProcessor {
     private static final int MAX_DURATION_SEC = 60;
     private static final long MAX_PIXELS = 3840L * 2160L;
     private static final int MAX_SHORT_SIDE = 720;
-    private static final int THUMB_WIDTH = 360;
+    /** 2열 포스터(폰 2~3배율)를 채우는 크기. 근거와 측정은 docs/architecture.md "영상(클립) 처리". */
+    private static final int THUMB_SHORT_SIDE = 540;
     private static final Set<String> VIDEO_CODECS = Set.of("h264", "hevc", "vp8", "vp9");
     private static final Set<String> AUDIO_CODECS = Set.of("aac", "mp3", "opus", "vorbis");
 
@@ -104,9 +105,8 @@ public class FfmpegVideoProcessor implements VideoProcessor {
 
     @Override
     public void transcode(Path in, Path out, VideoInfo info) {
-        // 짧은 변이 720px을 넘으면 줄이고, 어떤 쪽이든 짝수로 맞춘다. 회전 정보는 ffmpeg가 먼저 적용한다.
-        String scale = "scale=w='if(lt(iw,ih),min(" + MAX_SHORT_SIDE + ",iw),-2)':h='if(lt(iw,ih),-2,min(" + MAX_SHORT_SIDE + ",ih))'"
-                + ",format=yuv420p";
+        // 회전 정보는 ffmpeg가 먼저 적용한다.
+        String scale = shrinkShortSide(MAX_SHORT_SIDE) + ",format=yuv420p";
         List<String> cmd = new ArrayList<>(List.of(props.ffmpegPath(), "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
                 "-protocol_whitelist", "file", "-f", demuxerOf(in), "-i", in.toString(),
                 "-map", "0:" + info.videoIndex(), "-map", "0:" + info.audioIndex(), "-vf", scale));
@@ -116,12 +116,17 @@ public class FfmpegVideoProcessor implements VideoProcessor {
         runAndCheck(cmd, "영상 변환에 실패했습니다.");
     }
 
+    /** 짧은 변이 max를 넘으면 줄이고(키우지 않는다), 다른 변은 비율대로 짝수로 맞춘다. */
+    private static String shrinkShortSide(int max) {
+        return "scale=w='if(lt(iw,ih),min(" + max + ",iw),-2)':h='if(lt(iw,ih),-2,min(" + max + ",ih))'";
+    }
+
     @Override
     public void thumbnail(Path video, Path out, int durationSec) {
         double at = Math.min(1.0, durationSec / 2.0);
         List<String> cmd = List.of(props.ffmpegPath(), "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
                 "-ss", String.format(Locale.ROOT, "%.2f", at), "-protocol_whitelist", "file", "-f", "mov", "-i", video.toString(),
-                "-frames:v", "1", "-vf", "scale=" + THUMB_WIDTH + ":-2", "-q:v", "4", "-update", "1", out.toString());
+                "-frames:v", "1", "-vf", shrinkShortSide(THUMB_SHORT_SIDE), "-q:v", "4", "-update", "1", out.toString());
         runAndCheck(cmd, "썸네일을 만들지 못했습니다.");
     }
 
