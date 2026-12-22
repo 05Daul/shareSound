@@ -3,6 +3,7 @@ package com.sharesound.track;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import com.sharesound.common.MediaDelivery;
 import com.sharesound.common.PageResponse;
 import com.sharesound.track.TrackDtos.TrackMeta;
 import com.sharesound.track.TrackDtos.TrackResponse;
@@ -78,6 +79,6 @@ public class TrackController {
     }
 
     private static ResponseEntity<Resource> file(StoredFile file) {
-        return ResponseEntity.ok().contentType(file.format().mediaType()).body(file.resource());
+        return MediaDelivery.immutable(file.resource(), file.format().mediaType());
     }
 }

@@ -8,6 +8,10 @@ server:
       internal-proxies: 127.0.0.0/8, ::1/128
 
 spring:
+  threads:
+    virtual:
+      # main의 application.yml과 같게 둔다(이 파일이 그 파일을 가린다). SlowClientTest가 둘이 같은지 확인한다.
+      enabled: true
   datasource:
     url: jdbc:h2:mem:sharesound;MODE=PostgreSQL;DB_CLOSE_DELAY=-1
     username: sa

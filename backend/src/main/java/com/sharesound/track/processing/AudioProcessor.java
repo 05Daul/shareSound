@@ -13,6 +13,9 @@ public interface AudioProcessor {
     /** wav를 AAC(m4a)로 바꾼다. */
     void transcodeToM4a(Path in, Path out, AudioInfo info);
 
+    /** m4a를 다시 인코딩하지 않고 재생 정보(moov)만 파일 앞으로 옮긴다. 소리는 그대로다. */
+    void faststartM4a(Path in, Path out);
+
     /** 막대 {@value WaveformBuilder#BARS}개, 각 0~100. */
     List<Integer> waveform(Path file, UploadFormat format);
 }

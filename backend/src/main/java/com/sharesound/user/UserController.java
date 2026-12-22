@@ -3,12 +3,11 @@ package com.sharesound.user;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import com.sharesound.common.MediaDelivery;
 import com.sharesound.user.UserDtos.ProfileResponse;
 import com.sharesound.user.UserDtos.RenameRequest;
 import jakarta.validation.Valid;
-import java.time.Duration;
 import org.springframework.core.io.Resource;
-import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -35,8 +34,7 @@ public class UserController {
     @GetMapping("/api/users/{id}/avatar")
     ResponseEntity<Resource> avatar(@PathVariable Long id) {
         var file = service.avatar(id);
-        return ResponseEntity.ok().cacheControl(CacheControl.maxAge(Duration.ofDays(365)).cachePublic().immutable())
-                .contentType(file.format().mediaType()).body(file.resource());
+        return MediaDelivery.immutable(file.resource(), file.format().mediaType());
     }
 
     @GetMapping("/api/me")

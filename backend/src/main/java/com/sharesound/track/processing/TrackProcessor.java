@@ -19,7 +19,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /**
- * 트랙 하나를 처리한다. wav는 m4a로 바꾸고, 모든 트랙의 파형을 만든 뒤 READY로 바꾼다.
+ * 트랙 하나를 처리한다. wav는 m4a로 바꾸고, m4a는 재생 정보(moov)를 앞으로 옮기고(다시 인코딩하지 않음),
+ * 모든 트랙의 파형을 만든 뒤 READY로 바꾼다. mp3는 그대로 둔다.
  * 모든 DB 갱신이 조건부라 같은 트랙을 다시 처리하거나 동시에 처리해도 결과가 같다.
  */
 @Service
@@ -58,9 +59,10 @@ public class TrackProcessor {
             AudioInfo info = audio.probe(in, format);
 
             String finalKey = sourceKey;
-            if (format == UploadFormat.WAV) {
+            if (format == UploadFormat.WAV || format == UploadFormat.M4A) {
                 Path out = dir.resolve("out.m4a");
-                audio.transcodeToM4a(in, out, info);
+                if (format == UploadFormat.WAV) audio.transcodeToM4a(in, out, info);
+                else audio.faststartM4a(in, out);
                 derivedKey = "tracks/audio/derived/" + id + ".m4a";
                 try (InputStream converted = Files.newInputStream(out)) {
                     storage.put(derivedKey, converted);

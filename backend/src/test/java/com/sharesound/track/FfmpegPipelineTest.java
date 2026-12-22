@@ -228,6 +228,87 @@ class FfmpegPipelineTest {
                 .andExpect(status().isPartialContent());
     }
 
+    /** 앞에 moov가 없는(ffmpeg 기본값) m4a를 만든다. */
+    private Path m4aWithMoovAtEnd(String name, double seconds) throws IOException {
+        Path p = dir.resolve(name);
+        assertThat(run("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=" + seconds,
+                "-c:a", "aac", "-b:a", "128k", "-y", p.toString())).isZero();
+        return p;
+    }
+
+    /** 파일 맨 위 상자(box) 이름을 순서대로. */
+    private static List<String> topLevelBoxes(byte[] file) {
+        List<String> names = new java.util.ArrayList<>();
+        ByteBuffer buf = ByteBuffer.wrap(file);
+        int pos = 0;
+        while (pos + 8 <= file.length) {
+            long size = Integer.toUnsignedLong(buf.getInt(pos));
+            names.add(new String(file, pos + 4, 4, StandardCharsets.ISO_8859_1));
+            if (size == 1) size = buf.getLong(pos + 8);
+            if (size == 0) break;
+            pos += (int) size;
+        }
+        return names;
+    }
+
+    /** 오디오 패킷을 디코딩하지 않고 그대로 해시한다. 같으면 소리가 한 비트도 바뀌지 않았다. */
+    private static String packetHash(Path file) throws IOException {
+        Process p = new ProcessBuilder("ffmpeg", "-v", "error", "-i", file.toString(), "-map", "0:a:0", "-c", "copy", "-f", "md5", "-")
+                .redirectErrorStream(true).start();
+        String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+        try {
+            assertThat(p.waitFor()).as(out).isZero();
+        } catch (InterruptedException e) {
+            throw new IOException(e);
+        }
+        return out;
+    }
+
+    @Test
+    void m4a는_다시_인코딩하지_않고_moov만_앞으로_옮긴다() throws Exception {
+        Path in = m4aWithMoovAtEnd("late.m4a", 3);
+        List<String> before = topLevelBoxes(Files.readAllBytes(in));
+        assertThat(before.indexOf("moov")).as(before.toString()).isGreaterThan(before.indexOf("mdat"));
+
+        Path out = dir.resolve("fast.m4a");
+        audio.faststartM4a(in, out);
+        List<String> after = topLevelBoxes(Files.readAllBytes(out));
+        assertThat(after.indexOf("moov")).as(after.toString()).isBetween(0, after.indexOf("mdat"));
+        assertThat(packetHash(out)).isEqualTo(packetHash(in));
+
+        Path again = dir.resolve("again.m4a");
+        audio.faststartM4a(in, again);
+        assertThat(Files.readAllBytes(again)).as("다시 돌려도 같은 파일").isEqualTo(Files.readAllBytes(out));
+    }
+
+    @Test
+    void 올린_m4a는_처리_뒤_moov가_앞에_있는_파일로_재생된다() throws Exception {
+        String login = mvc.perform(post("/api/auth/dev").contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"m4a\"}"))
+                .andReturn().getResponse().getContentAsString();
+        String token = group(login, "\"accessToken\":\"([^\"]+)\"");
+        Path upload = m4aWithMoovAtEnd("up.m4a", 3);
+
+        String body = mvc.perform(multipart("/api/tracks")
+                        .file(new MockMultipartFile("meta", "", "application/json", "{\"title\":\"m4a\"}".getBytes(StandardCharsets.UTF_8)))
+                        .file(new MockMultipartFile("audio", "song.m4a", "audio/mp4", Files.readAllBytes(upload)))
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        Long id = Long.valueOf(group(body, "\"id\":(\\d+)"));
+        String sourceKey = tracks.findById(id).orElseThrow().getAudioKey();
+
+        processor.process(id);
+
+        Track done = tracks.findById(id).orElseThrow();
+        assertThat(done.getStatus()).isEqualTo(TrackStatus.READY);
+        assertThat(done.getAudioKey()).isEqualTo("tracks/audio/derived/" + id + ".m4a").isNotEqualTo(sourceKey);
+        byte[] served = mvc.perform(get("/api/tracks/" + id + "/audio"))
+                .andExpect(status().isOk()).andExpect(content().contentType("audio/mp4"))
+                .andReturn().getResponse().getContentAsByteArray();
+        List<String> boxes = topLevelBoxes(served);
+        assertThat(boxes.indexOf("moov")).as(boxes.toString()).isBetween(0, boxes.indexOf("mdat"));
+        assertThat(packetHash(write("served-fast.m4a", served))).isEqualTo(packetHash(upload));
+    }
+
     private static String group(String text, String regex) {
         Matcher m = Pattern.compile(regex).matcher(text);
         assertThat(m.find()).as(regex + " in " + text).isTrue();

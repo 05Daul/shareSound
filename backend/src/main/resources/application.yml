@@ -12,6 +12,11 @@ server:
 spring:
   application:
     name: backend
+  threads:
+    virtual:
+      # 요청마다 가상 스레드를 쓴다. 미디어 전송은 브라우저가 받기를 멈추면 쓰기에서 오래 멈추는데,
+      # 운영체제 스레드(Tomcat 기본 200개)면 이런 연결이 쌓여 API 전체가 응답하지 못한다.
+      enabled: true
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:15432/sharesound}
     username: ${DB_USER:sharesound}

@@ -63,13 +63,13 @@ common/    예외 처리, PageResponse, Paging
 | GET | `/api/tracks?page&size&userId` | 공개 | 완료(`READY`)된 트랙만 최신순. size는 기본 20, 최대 50. `userId`로 사용자별 |
 | GET | `/api/me/tracks?page&size` | 필요 | 내 트랙 전부(처리 중, 실패 포함, 실패 사유 포함) |
 | GET | `/api/tracks/{id}` | 공개 | 상세. 처리 중이어도 200이고 `status`로 알려 줌(공유 링크가 깨지지 않음) |
-| GET | `/api/tracks/{id}/audio` | 공개 | 스트리밍. `Range` 요청 지원(206). `READY`가 아니면 409 |
+| GET | `/api/tracks/{id}/audio` | 공개 | 스트리밍. `Range` 요청 지원(206). `READY`가 아니면 409. 캐시 규칙은 "미디어 전송" |
 | GET | `/api/tracks/{id}/cover` | 공개 | 커버 이미지 |
 | POST | `/api/tracks/{id}/play` | 공개 | 재생 수 +1(중복 제거, "재생 수와 조회 수" 참고). 셌든 안 셌든 204. `READY`가 아니면 409 |
 | DELETE | `/api/tracks/{id}` | 소유자 | 삭제. 남의 트랙은 403 |
 
 업로드 요청의 부분: `meta`(JSON `{title}`), `audio`(파일), `cover`(선택). 길이와 파형은 서버가 파일에서 구하므로 클라이언트가 보내지 않는다(보내도 무시).
-응답: `id, title, durationSec, waveform, plays, createdAt, user, status, audioUrl, coverUrl, failureReason`. `audioUrl`은 `READY`일 때만 있고, `waveform`은 `READY`가 되기 전에는 비어 있다. `failureReason`은 `/api/me/tracks`에서만 채운다. 저장소 키는 노출하지 않는다.
+응답: `id, title, durationSec, waveform, plays, createdAt, user, status, audioUrl, coverUrl, failureReason`. `audioUrl`은 `READY`일 때만 있고(`?v=<버전>`이 붙는다), `waveform`은 `READY`가 되기 전에는 비어 있다. `failureReason`은 `/api/me/tracks`에서만 채운다. 저장소 키는 노출하지 않는다.
 
 ### 클립 API
 | 메서드 | 경로 | 인증 | 설명 |
@@ -78,7 +78,7 @@ common/    예외 처리, PageResponse, Paging
 | GET | `/api/clips?page&size&userId&trackId` | 공개 | 완료(`READY`)된 클립만 최신순. `userId`, `trackId`는 둘 다, 하나만, 없이 쓸 수 있음 |
 | GET | `/api/me/clips?page&size` | 필요 | 내 클립 전부(처리 중, 실패 포함, 실패 사유 포함) |
 | GET | `/api/clips/{id}` | 공개 | 상세. 처리 중이어도 200이고 `status`로 알려 줌 |
-| GET | `/api/clips/{id}/video` | 공개 | 스트리밍. `Range` 지원(206). `READY`가 아니면 409 |
+| GET | `/api/clips/{id}/video` | 공개 | 스트리밍. `Range` 지원(206). `READY`가 아니면 409. 캐시 규칙은 "미디어 전송" |
 | GET | `/api/clips/{id}/thumbnail` | 공개 | 썸네일(JPEG). 아직 없으면 404 |
 | POST | `/api/clips/{id}/view` | 공개 | 조회 수 +1(트랙 재생 수와 같은 규칙). 셌든 안 셌든 204. `READY`가 아니면 409 |
 | DELETE | `/api/clips/{id}` | 소유자 | 삭제. 남의 클립은 403 |
@@ -169,7 +169,7 @@ common/    예외 처리, PageResponse, Paging
 Next.js(App Router), TypeScript strict, `any` 금지(ESLint). 패키지는 정확한 버전으로 고정한다.
 
 - **API 타입**: `docs/openapi.json`에서 `src/api/schema.d.ts`를 생성해 커밋한다(`npm run gen:api`). `npm run gen:api:check`는 커밋된 파일이 스펙과 다르면 실패한다. 호출은 `openapi-fetch`로 하고 응답 타입은 직접 정의하지 않는다(`src/api/types.ts`는 생성 타입에 별칭만 단다).
-- **API 연결**: `next.config.ts`의 `rewrites`가 같은 출처의 `/api/*`를 `BACKEND_URL`로 넘긴다. API가 상대 주소(`/api/tracks/1/audio`)를 돌려주므로 `<audio>`, `<video>`, `<img>`가 그대로 쓰고 CORS가 필요 없다. 서버 컴포넌트는 백엔드를 직접 부르고, 브라우저는 `/api/*`를 부른다. Range 요청(206)이 프록시를 통과하는 것을 확인했다.
+- **API 연결**: `next.config.ts`의 `rewrites`가 같은 출처의 `/api/*`를 `BACKEND_URL`로 넘긴다. API가 상대 주소(`/api/tracks/1/audio`)를 돌려주므로 `<audio>`, `<video>`, `<img>`가 그대로 쓰고 CORS가 필요 없다. 서버 컴포넌트는 백엔드를 직접 부르고, 브라우저는 `/api/*`를 부른다. Range 요청(206), 캐시 헤더, 조건부 요청(304)이 중계를 그대로 통과하는 것을 확인했다.
 - **화면**: `/`(트랙 | 클립 탭), `/tracks/[id]`, `/clips/[id]`, `/users/[id]`, `/upload`(트랙 | 클립), `/me/uploads`(내 트랙 | 내 클립), `/me/profile`(프로필 수정). 탭은 링크(`?tab=`)라 서버가 그리고 공유와 뒤로 가기가 그대로 된다. 목록은 첫 쪽을 서버가 그리고 "더 보기"로 이어 붙인다.
 - **공유 미리보기**: 상세 페이지를 서버에서 그려 `og:`와 `twitter:` 태그를 넣는다. 이미지와 `og:audio`, `og:video`는 절대 주소여야 해서 `SITE_URL`을 기준으로 바꾼다. 처리 중인 항목은 제목만 있고 미디어 주소는 없다.
 - **스타일**: CSS Modules와 **디자인 토큰(CSS 변수)**. 색, 간격, 글자 크기, 모양은 `src/styles/tokens.css`에서만 정하고 컴포넌트 CSS는 변수만 쓴다. 종류별 강조색은 `data-kind="audio|video"`가 `--accent`를 정하는 방식이라 컴포넌트가 색을 모른다. 재사용 컴포넌트는 `src/components/ui/`(Chip, Tabs, Button, ButtonLink, Cover, Avatar, Waveform, Notice, LoadMoreButton, TextField, SelectField, FileField, ProgressBar).
@@ -231,7 +231,7 @@ Next.js(App Router), TypeScript strict, `any` 금지(ESLint). 패키지는 정�
 
 ```
 업로드 → 크기, 형식 검사 → ffprobe 동기 검증(실패 시 400) → 원본 저장, 행 생성(PROCESSING) → 201
-워커(5초마다) → 선점 → 원본을 임시 폴더로 복사 → wav면 m4a로 변환 → 파형 계산 → READY(원본 wav 삭제)
+워커(5초마다) → 선점 → 원본을 임시 폴더로 복사 → wav면 m4a로 변환, m4a면 moov를 앞으로 → 파형 계산 → READY(원본 wav, m4a 삭제)
 ```
 
 - **큐는 DB다.** `status`, `attempts`, `processing_started_at`, `failure_reason` 컬럼(`V3`). 워커는 `PROCESSING` 행을 최대 2개씩 집는다.
@@ -239,7 +239,8 @@ Next.js(App Router), TypeScript strict, `any` 금지(ESLint). 패키지는 정�
 - **재실행해도 결과가 같다.** 변환 결과 키는 `tracks/audio/derived/{id}.m4a`로 고정이고 덮어쓴다. 완료, 실패, 해제는 모두 `status = PROCESSING`일 때만 갱신한다.
 - **재시도는 3회까지다.** 실패하면 선점을 풀어 다음 주기에 다시 집고, 3회째도 실패하면 `FAILED`로 두며 원본은 보존한다. 재시도 버튼은 없다. 사용자는 삭제 후 다시 올린다.
 - **처리 중에 삭제되면** 완료 갱신이 0행이라 방금 만든 결과 파일을 지우고 끝낸다.
-- **wav만 변환한다.** AAC-LC, 스테레오 256kbps(모노는 128kbps), 48kHz 초과는 48kHz로 낮춘다. `+faststart`로 Range 재생이 바로 시작되게 한다. mp3와 m4a는 다시 인코딩하지 않고 파형만 만든다.
+- **wav만 다시 인코딩한다.** AAC-LC, 스테레오 256kbps(모노는 128kbps), 48kHz 초과는 48kHz로 낮춘다. `+faststart`로 Range 재생이 바로 시작되게 한다.
+- **m4a는 다시 인코딩하지 않고 재생 정보(moov)만 앞으로 옮긴다**(`-c copy -movflags +faststart`, 오디오 스트림만, 커버 그림 스트림은 버림). 휴대폰과 ffmpeg 기본값은 moov를 파일 끝에 두어 브라우저가 재생 전에 파일 끝을 한 번 더 요청했다. 결과 키는 wav와 같은 `tracks/audio/derived/{id}.m4a`이고 원본은 지운다. 오디오 패킷 해시가 원본과 같다(`FfmpegPipelineTest`). mp3는 그대로 두고 파형만 만든다.
 - **파형**은 8kHz 모노로 디코딩해 10ms 블록의 최대 진폭을 모으고, 100개 구간으로 묶어 가장 큰 값이 100이 되게 맞춘다.
 - **ffmpeg 보안.** 쉘 없이 인자 배열로 실행하고, 입력 형식을 확인된 값으로 고정하며(`-f wav` 등), 파일 외 프로토콜을 막고(`-protocol_whitelist file`), 실행 시간을 10분으로 제한한다. 파일 안에 심은 재생목록이나 URL을 따라가지 않게 하려는 것이다. 운영에서는 비루트 사용자와 자원 제한이 있는 컨테이너에서 돌린다.
 - **환경.** `ffmpeg`와 `ffprobe`가 PATH에 있어야 한다(`sharesound.processing.ffmpeg-path`, `ffprobe-path`로 바꿀 수 있다). 없으면 업로드가 503이다. 배포 이미지에 넣어야 한다.
@@ -297,6 +298,18 @@ Next.js(App Router), TypeScript strict, `any` 금지(ESLint). 패키지는 정�
 
 목록 한 쪽(20개)의 썸네일은 약 0.3~0.5MB에서 약 0.5~1.3MB로 늘어난다. 720을 쓰면 잡음이 있을 때 약 2.8MB가 되는데, 세로 영상에서 더 채우는 것은 430px 폭 3배율 폰의 4~7%뿐이라 540을 골랐다. 실제 촬영물로는 재지 않았다.
 
+## 미디어 전송
+음원, 영상, 커버, 썸네일, 사진(`/api/*/audio|video|cover|thumbnail|avatar`)은 같은 규칙으로 보낸다(`common/MediaDelivery`).
+
+- **Range.** 파일을 `Resource`로 돌려주면 Spring이 `Range`에 206을, `If-Range`가 맞지 않으면(파일이 바뀌었다고 보면) 전체 200을 준다.
+- **캐시와 버전.** 성공 응답은 `Cache-Control: max-age=31536000, public, immutable`이다. 응답의 주소에는 `?v=<저장 키와 생성 시각의 SHA-256 앞 16자>`가 붙는다(키 자체는 내보내지 않는다). 같은 주소의 내용이 바뀌지 않기 때문에 안전하다. 음원과 영상은 `READY`일 때만 주소가 생기고, 같은 키에 덮어쓰는 파일(`derived/{id}`, `clips/thumb/{id}.jpg`)은 `READY` 전에만 쓰인다. 커버는 업로드 때 한 번 쓴다. 나중에 파일을 바꾸는 기능(재처리, 커버 교체)은 키를 바꿔 `v`가 바뀌게 한다. 생성 시각을 섞는 이유는 DB를 비워 id가 다시 1부터 시작해도 고정 키의 주소가 옛 캐시와 겹치지 않게 하려는 것이다. 사진은 기존대로 `?v=<파일 이름>`이다. 서버는 `v`를 확인하지 않는다.
+- **재검증.** `ETag`(파일 수정 시각과 크기)와 `Last-Modified`를 붙인다. `If-None-Match`, `If-Modified-Since`에 304를 준다(Spring `checkNotModified`).
+- **캐시하지 않는 응답.** 처리 중(409), 없음(404) 같은 오류와 JSON 응답은 Spring Security 기본값 `no-cache, no-store`를 그대로 쓴다.
+- **HEAD.** 공개 GET 경로는 HEAD도 토큰 없이 받는다. `OpenApiSpecTest`가 GET이 있는 모든 경로의 HEAD 인증 규칙이 GET과 같은지 확인한다.
+- **가상 스레드**(`spring.threads.virtual.enabled`). 브라우저 재생기는 미리 받기를 멈추면 읽기를 멈추고, 서버의 쓰기는 그동안(Tomcat 쓰기 제한 시간 약 20초) 멈춘다. 운영체제 스레드(Tomcat 기본 200개)를 쓰면 이런 연결이 쌓여 API 전체가 응답하지 못했다(스레드 3개 서버에 재생기 3개로 재현). `SlowClientTest`가 실제 포트로 고정한다.
+- **가상 스레드의 한계(Java 21).** Tomcat 11의 막힌 쓰기는 `Object.wait`로 기다려서 Java 21에서는 가상 스레드가 운반 스레드를 붙잡는다. JDK가 운반 스레드를 늘려 보충하지만 최대 256개(`jdk.virtualThreadScheduler.maxPoolSize`)다. 측정: Java 21에서 멈춘 연결 240개는 응답, 300개는 새 요청이 처리되지 않았다. Java 24 이상(JEP 491)에서는 이 고정이 없어 300개에서도 응답했다. JFR `jdk.VirtualThreadPinned`와 `-Djdk.tracePinnedThreads`는 이 경우를 잡지 못한다(스레드 덤프로 확인했다). 근본 해결은 Java 25(LTS)로 올리거나 미디어를 저장소(S3, CDN)에서 직접 받게 하는 것이다.
+- **알려진 한계.** 이미 저장된 m4a는 다시 처리하지 않아 moov가 뒤에 남는다. 삭제한 항목도 브라우저 캐시에는 남는다. 60분 음원처럼 큰 파일은 헤드리스 Chrome에서 다시 재생할 때 캐시를 쓰지 않았다(작은 파일은 디스크 캐시를 썼다).
+
 ## 결정 기록
 - 트랙과 클립 테이블 분리.
 - 영상은 서버에서 H.264 mp4로 변환한다. 처음에는 서버 변환 없이 클라이언트가 썸네일을 뽑는 안이었으나, 아이폰 HEVC가 브라우저에서 재생되지 않을 수 있고 원본이 커서 뒤집었다.
@@ -306,7 +319,8 @@ Next.js(App Router), TypeScript strict, `any` 금지(ESLint). 패키지는 정�
 - 세로 영상을 강제하지 않는다. 방향은 화면이 처리한다.
 - 소리가 없는 영상은 거절한다. 노래 영상이 목적이라서다.
 - 클립은 부른 곡(`trackId`)을 선택으로 받는다.
-- wav는 AAC(m4a)로 변환해 저장하고 원본은 지운다. mp3와 m4a는 그대로 둔다.
+- wav는 AAC(m4a)로 변환해 저장하고 원본은 지운다. m4a는 다시 인코딩하지 않고 moov만 앞으로 옮긴다. mp3는 그대로 둔다.
+- 미디어 주소에 버전(`?v=`)을 붙이고 1년 immutable로 캐시한다. 요청 처리는 가상 스레드로 한다.
 - 길이와 파형은 클라이언트가 아니라 서버가 정한다.
 - 큐는 DB와 조건부 UPDATE로 구현한다(별도 메시지 큐 없음).
 - 파일 저장소는 인터페이스로 추상화.

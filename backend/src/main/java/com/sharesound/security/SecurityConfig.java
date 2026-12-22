@@ -26,6 +26,9 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 @Configuration
 public class SecurityConfig {
+    // 스펙은 설정(springdoc.api-docs.enabled)으로 열고 닫는다. 닫혀 있으면 이 경로를 처리하는 곳이 없어 열리지 않는다.
+    private static final String[] PUBLIC_READ = {
+            "/v3/api-docs", "/v3/api-docs/**", "/api/tracks/**", "/api/clips/**", "/api/users/**"};
 
     @Bean
     SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
@@ -35,9 +38,9 @@ public class SecurityConfig {
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(a -> a
                         .requestMatchers("/api/auth/**").permitAll()
-                        // 스펙은 설정(springdoc.api-docs.enabled)으로 열고 닫는다. 닫혀 있으면 이 경로를 처리하는 곳이 없어 열리지 않는다.
-                        .requestMatchers(HttpMethod.GET, "/v3/api-docs", "/v3/api-docs/**").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/tracks/**", "/api/clips/**", "/api/users/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, PUBLIC_READ).permitAll()
+                        // HEAD는 GET과 같은 응답에서 본문만 뺀 것이라 같은 경로를 연다(재생기와 중계가 크기와 형식을 미리 묻는다).
+                        .requestMatchers(HttpMethod.HEAD, PUBLIC_READ).permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/tracks/*/play", "/api/clips/*/view").permitAll()
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(o -> o.jwt(Customizer.withDefaults()))
@@ -68,7 +71,7 @@ public class SecurityConfig {
             @Value("${sharesound.cors.allowed-origins}") String origins) {
         CorsConfiguration config = new CorsConfiguration();
         config.setAllowedOrigins(Arrays.stream(origins.split(",")).map(String::trim).toList());
-        config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
+        config.setAllowedMethods(List.of("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("*"));
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/api/**", config);
