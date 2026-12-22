@@ -45,7 +45,7 @@ public class UserService {
     /** 표시 이름이라 중복을 허용한다. 앞뒤 공백은 지운다. */
     public ProfileResponse rename(Long id, String name) {
         String trimmed = name.trim();
-        if (trimmed.isEmpty() || trimmed.length() > 50) throw ApiException.badRequest("이름은 1~50자여야 합니다.");
+        if (trimmed.isEmpty() || trimmed.length() > User.NAME_MAX) throw ApiException.badRequest("이름은 1~50자여야 합니다.");
         find(id);
         users.rename(id, trimmed);
         return profile(id);

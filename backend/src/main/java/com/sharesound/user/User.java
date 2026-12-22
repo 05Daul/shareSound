@@ -6,11 +6,13 @@ import java.time.Instant;
 @Entity
 @Table(name = "users")
 public class User {
+    public static final int NAME_MAX = 50;
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false, length = 50)
+    @Column(nullable = false, length = NAME_MAX)
     private String name;
 
     @Column
