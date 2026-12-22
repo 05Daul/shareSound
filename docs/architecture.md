@@ -116,6 +116,12 @@ common/    예외 처리, PageResponse, Paging
 
 접근 규칙: `GET /api/tracks/**`, `GET /api/clips/**`와 `/api/auth/**`는 공개, 나머지는 `Authorization: Bearer <accessToken>`이 필요하다. 인증 실패는 401, 잘못된 요청은 400이고 본문은 `{"message": "..."}`이다.
 
+**오류 응답은 어디서 나든 `{"message"}` 하나다.** `ErrorContractTest`가 실제 포트로 확인한다.
+- 사용자에게 보일 문구는 `ApiException`으로만 낸다. 그 밖의 예외(`IllegalArgumentException` 포함)는 버그나 장애로 보고, 로그에 남긴 뒤 500과 일반 문구로 답한다. 내부 메시지는 내보내지 않는다.
+- Spring이 만드는 오류(잘못된 JSON, 404, 405, 415)는 `ApiExceptionHandler`가, 컨트롤러에 닿기 전의 오류는 `ErrorPageController`(`/error`)가, 토큰 오류(401, 403)는 `JsonAuthErrors`가 같은 모양으로 맞춘다. 상태 코드와 `WWW-Authenticate`, `Allow` 헤더는 Spring 기본값을 지킨다.
+- `SecurityConfig`는 오류 전달(`DispatcherType.ERROR`)을 연다. 막혀 있을 때는 로그인하지 않은 요청의 서버 오류가 모두 401로 나갔다. MockMvc는 이 경로를 거치지 않아 잡지 못했다.
+- 미디어를 받던 재생기가 연결을 끊은 예외는 로그에 남기지 않는다.
+
 ## API 스펙(OpenAPI)
 웹과 앱의 TypeScript 타입은 손으로 옮겨 적지 않고 `docs/openapi.json`에서 만든다. 이 파일이 API 모양의 기록이고, 원본은 백엔드 코드다.
 

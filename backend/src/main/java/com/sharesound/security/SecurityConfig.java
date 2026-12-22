@@ -1,6 +1,7 @@
 package com.sharesound.security;
 
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
+import jakarta.servlet.DispatcherType;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
@@ -31,19 +32,23 @@ public class SecurityConfig {
             "/v3/api-docs", "/v3/api-docs/**", "/api/tracks/**", "/api/clips/**", "/api/users/**"};
 
     @Bean
-    SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+    SecurityFilterChain filterChain(HttpSecurity http, JsonAuthErrors errors) throws Exception {
         return http
                 .csrf(AbstractHttpConfigurer::disable)
                 .cors(Customizer.withDefaults())
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(a -> a
+                        // 오류가 난 요청을 컨테이너가 /error로 다시 넘긴다. 막으면 서버 오류(500)가 401로 바뀌어 나간다.
+                        .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers("/api/auth/**").permitAll()
                         .requestMatchers(HttpMethod.GET, PUBLIC_READ).permitAll()
                         // HEAD는 GET과 같은 응답에서 본문만 뺀 것이라 같은 경로를 연다(재생기와 중계가 크기와 형식을 미리 묻는다).
                         .requestMatchers(HttpMethod.HEAD, PUBLIC_READ).permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/tracks/*/play", "/api/clips/*/view").permitAll()
                         .anyRequest().authenticated())
-                .oauth2ResourceServer(o -> o.jwt(Customizer.withDefaults()))
+                .exceptionHandling(e -> e.authenticationEntryPoint(errors).accessDeniedHandler(errors))
+                .oauth2ResourceServer(o -> o.jwt(Customizer.withDefaults())
+                        .authenticationEntryPoint(errors).accessDeniedHandler(errors))
                 .build();
     }
 
