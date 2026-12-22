@@ -51,6 +51,10 @@ jobs:
         working-directory: web
     steps:
       - uses: actions/checkout@v4
+      # 커밋 훅(.githooks/pre-commit)의 시험. 가벼워서 이 작업에 붙인다.
+      - name: 커밋 훅 시험
+        working-directory: .
+        run: bash .githooks/pre-commit.test.sh
       - uses: actions/setup-node@v4
         with:
           node-version: "22"

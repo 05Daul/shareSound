@@ -10,7 +10,7 @@ web, mobile은 아직 없다. 모듈을 만들 때 아래 명령어를 실제 �
 - 웹 타입 생성: `cd web && npm run gen:api` (`docs/openapi.json`이 바뀌면 다시 만들어 함께 커밋. `npm run gen:api:check`가 어긋남을 잡는다)
 - 웹 테스트: `cd web && npm test`
 - 앱 실행: `cd mobile && npm start`
-- 훅 켜기(클론마다 한 번): `git config core.hooksPath .githooks`. 커밋 전에 비밀값, `.env`, 비밀키 파일, 업로드 저장소 파일을 막는다. 의도한 자리표시값은 줄 끝에 `secret-ok`.
+- 훅 켜기(클론마다 한 번): `git config core.hooksPath .githooks`. 커밋 전에 비밀값, `.env`, 비밀키 파일, 업로드 저장소 파일을 막는다. 의도한 자리표시값은 줄 끝에 `secret-ok`. 훅을 고치면 `bash .githooks/pre-commit.test.sh`로 시험한다(CI도 돌린다).
 - API 스펙 갱신(API 모양을 바꿨을 때): `cd backend && ./gradlew test -Popenapi.update --tests '*OpenApiSpecTest'` 후 `docs/openapi.json`을 함께 커밋한다.
 - 프론트 린트/타입체크: `npm run lint && npm run typecheck` (web, mobile 각각)
 
@@ -59,6 +59,7 @@ web, mobile은 아직 없다. 모듈을 만들 때 아래 명령어를 실제 �
 - 시각을 DB에 넣고 다시 비교하는 코드는 DB 정밀도(PostgreSQL 마이크로초)로 자른 값을 쓴다. Linux 시계는 나노초라 CI에서만 실패했다(macOS는 마이크로초).
 - 미디어 응답은 `MediaDelivery`로 보낸다(캐시, ETag, 버전 주소). 응답에 캐시 정보를 직접 붙이지 않으면 Spring Security가 `no-store`를 채워 매번 파일 전체를 다시 받았고, 운영체제 스레드에서는 받기를 멈춘 재생기가 요청 스레드를 모두 붙잡았다.
 - 사용자에게 보일 오류는 `ApiException`으로만 던진다. 다른 예외는 500이 되고 문구가 감춰진다. 오류 응답은 MockMvc가 아니라 실제 포트로 시험한다(`ErrorContractTest`. 서버 오류가 401로 나가던 것을 MockMvc가 놓친 이력).
+- 커밋 훅은 파일 이름과 내용을 구분해 검사한다. `:`로 이어 붙였을 때 `tokens.*.ts`의 평범한 줄을 비밀값으로 막았고, `<`로 시작하는 줄(HTML, XML)은 통째로 검사에서 빠져 실제 비밀값을 놓쳤다(`.githooks/pre-commit.test.sh`).
 - 실수 이력이 생기면 이 항목에 한두 줄로 추가한다.
 
 ## 완료 기준
