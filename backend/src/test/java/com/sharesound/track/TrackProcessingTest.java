@@ -8,6 +8,7 @@ import com.sharesound.worker.ProcessingWorker;
 import com.sharesound.track.processing.TrackProcessor;
 import com.sharesound.user.User;
 import com.sharesound.user.UserRepository;
+import jakarta.persistence.EntityManager;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.time.Instant;
@@ -18,6 +19,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** 처리 상태 전이를 가짜 오디오 처리기로 시험한다. */
 @SpringBootTest
@@ -30,6 +32,8 @@ class TrackProcessingTest {
     @Autowired ProcessingWorker worker;
     @Autowired FakeAudioProcessor fake;
     @Autowired JdbcTemplate jdbc;
+    @Autowired TransactionTemplate tx;
+    @Autowired EntityManager em;
 
     private User user;
 
@@ -82,17 +86,25 @@ class TrackProcessingTest {
         assertThat(storage.load("tracks/audio/derived/" + t.getId() + ".m4a").exists()).isFalse();
     }
 
+    /**
+     * 선점 시각을 운영 코드와 같은 매핑(Hibernate)으로 넣는다. JDBC로 java.sql.Timestamp를 넣으면 JVM 시간대의 벽시계가
+     * 들어가는데, Hibernate는 PostgreSQL의 TIMESTAMP에 UTC 벽시계로 쓰고 읽는다. 한국 시간대에서는 9시간 어긋나
+     * PostgreSQL에서만 실패했다(H2는 두 방식이 같은 값을 넣는다).
+     */
+    private void startedAt(Track t, Instant at) {
+        tx.executeWithoutResult(status -> em.createQuery("update Track x set x.processingStartedAt = :at where x.id = :id")
+                .setParameter("at", at).setParameter("id", t.getId()).executeUpdate());
+    }
+
     @Test
     void 방금_누가_잡은_트랙은_건드리지_않고_오래된_선점은_다시_집는다() throws Exception {
         Track t = newTrack("mp3");
-        jdbc.update("update tracks set processing_started_at = ? where id = ?",
-                java.sql.Timestamp.from(Instant.now().minusSeconds(60)), t.getId());
+        startedAt(t, Instant.now().minusSeconds(60));
         processor.process(t.getId());
         assertThat(reload(t).getStatus()).isEqualTo(TrackStatus.PROCESSING);
         assertThat(reload(t).getAttempts()).isZero();
 
-        jdbc.update("update tracks set processing_started_at = ? where id = ?",
-                java.sql.Timestamp.from(Instant.now().minusSeconds(3600)), t.getId());
+        startedAt(t, Instant.now().minusSeconds(3600));
         processor.process(t.getId());
         assertThat(reload(t).getStatus()).isEqualTo(TrackStatus.READY);
     }

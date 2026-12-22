@@ -40,6 +40,10 @@ tasks.named('test') {
 	useJUnitPlatform()
 	// 스펙 파일 갱신: ./gradlew test -Popenapi.update --tests '*OpenApiSpecTest'
 	systemProperty 'openapi.update', project.hasProperty('openapi.update') ? 'true' : 'false'
+	// PostgreSQL로 돌리기: TEST_DB_URL=jdbc:postgresql://localhost:15432/sharesound_ci ./gradlew test
+	// 테스트 설정(src/test/resources/config/application.yml)이 이 값을 읽는다. 비어 있으면 인메모리 H2다.
+	// 입력으로 적어 두어야 DB만 바꿔 다시 돌릴 때 Gradle이 "변경 없음"으로 건너뛰지 않는다.
+	inputs.property('testDbUrl', System.getenv('TEST_DB_URL') ?: 'h2')
 	// 인메모리 DB는 매번 id가 1부터 시작하므로, 이전 실행이 남긴 파일이 같은 키와 겹치지 않게 비운다.
 	doFirst { delete layout.buildDirectory.dir('test-storage') }
 }

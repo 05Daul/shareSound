@@ -21,10 +21,12 @@ import java.time.Clock;
 import java.time.temporal.ChronoUnit;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.TimeZone;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -343,6 +345,46 @@ class PlayCountTest {
         assertThat(counter.purgeExpired()).isZero();
         assertThat(limitRows(kind, recent)).isEqualTo(2);
         assertThat(count(kind, old)).isEqualTo(1);
+    }
+
+    // ---- 시간대 ----
+    /**
+     * 창 시작은 JVM 시간대와 상관없이 UTC 벽시계로 저장된다. 그래서 JVM 시간대가 바뀌어도(재시작, 서버마다 다른 설정) 창이
+     * 밀리지 않는다. java.sql.Timestamp로 쓰던 때는 서울에서 쓴 창(UTC+9)을 로스앤젤레스(UTC-8)에서 읽으면 17시간 동안 다시 세지 않았다.
+     */
+    @ParameterizedTest
+    @EnumSource(Kind.class)
+    void JVM_시간대가_바뀌어도_창은_UTC_기준으로_한_시간이다(Kind kind) throws Exception {
+        long id = ready(kind);
+        TimeZone original = TimeZone.getDefault();
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("Asia/Seoul"));
+            String cookie = issuedCookie(mvc.perform(play(kind, id, "198.51.100.50")).andReturn().getResponse());
+            assertThat(count(kind, id)).isEqualTo(1);
+            Instant first = clock.instant().truncatedTo(ChronoUnit.MICROS);
+            assertThat(jdbc.sql("select window_start from play_limits where kind = :kind and item_id = :id")
+                    .param("kind", kind.name()).param("id", id).query(LocalDateTime.class).list())
+                    .hasSize(2).containsOnly(LocalDateTime.ofInstant(first, ZoneOffset.UTC));
+
+            TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"));
+            clock.advance(Duration.ofMinutes(59));
+            mvc.perform(play(kind, id, "198.51.100.50").cookie(new Cookie(PlayViewers.COOKIE, cookie))).andExpect(status().isNoContent());
+            assertThat(count(kind, id)).isEqualTo(1);
+
+            clock.advance(Duration.ofMinutes(1));
+            mvc.perform(play(kind, id, "198.51.100.50").cookie(new Cookie(PlayViewers.COOKIE, cookie))).andExpect(status().isNoContent());
+            assertThat(count(kind, id)).isEqualTo(2);
+
+            // 정리도 같은 기준이다. 새 창(방금 시작)은 한 시간이 지나야 지워진다.
+            clock.advance(Duration.ofMinutes(59));
+            counter.purgeExpired();
+            assertThat(limitRows(kind, id)).isEqualTo(2);
+            clock.advance(Duration.ofMinutes(1));
+            counter.purgeExpired();
+            assertThat(limitRows(kind, id)).isZero();
+        } finally {
+            TimeZone.setDefault(original);
+        }
     }
 
     /** 백엔드 앞의 신뢰 목록에 이 시험의 주소(127.0.0.1)가 없으면, 보낸 X-Forwarded-For는 무시한다. */

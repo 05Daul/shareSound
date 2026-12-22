@@ -172,7 +172,7 @@ common/    예외 처리, PageResponse, Paging
 - **창은 마지막으로 센 때부터 1시간이다**(고정 시간 칸이 아니다). 고정 칸이면 10:59와 11:00의 재생을 둘 다 센다. 세지 않은 재생은 창을 늘리지 않는다.
 - **응답은 항상 204**이고 셌는지 알려 주지 않는다. `READY`가 아니면 409, 없으면 404이며 이때 남긴 기록도 함께 취소된다.
 - **잘못된 토큰은 401이다.** 다른 공개 경로와 같다(Spring의 bearer 필터). 웹은 401이면 한 번 갱신하고 다시 보낸다.
-- **저장**(`V5`, `play_limits`): 행 하나가 (종류, 항목 id, 범위 VIEWER|IP, 대상 해시)의 창 시작 시각과 횟수다. 판정은 행마다 조건부 UPDATE 한 번(창이 지났으면 새 창, 창 안이면 한도 미만일 때만 +1)과 `INSERT ... ON CONFLICT DO NOTHING` 한 번이고, 숫자 +1과 같은 트랜잭션이다. 같은 행을 동시에 고치면 DB가 줄을 세우고 뒤 요청은 바뀐 행으로 조건을 다시 보므로 서버가 여러 대여도 두 번 세지 않는다. H2(테스트)와 PostgreSQL에서 확인했다.
+- **저장**(`V5`, `play_limits`): 행 하나가 (종류, 항목 id, 범위 VIEWER|IP, 대상 해시)의 창 시작 시각과 횟수다. 판정은 행마다 조건부 UPDATE 한 번(창이 지났으면 새 창, 창 안이면 한도 미만일 때만 +1)과 `INSERT ... ON CONFLICT DO NOTHING` 한 번이고, 숫자 +1과 같은 트랜잭션이다. 같은 행을 동시에 고치면 DB가 줄을 세우고 뒤 요청은 바뀐 행으로 조건을 다시 보므로 서버가 여러 대여도 두 번 세지 않는다. H2(테스트)와 PostgreSQL에서 확인했다. 창 시작은 JVM 시간대와 상관없이 UTC 기준이다.
 - **해시**: 사용자 id, 쿠키, IP는 원문 대신 HMAC-SHA256을 저장한다. 키는 `JWT_SECRET`에서 용도 문자열로 따로 만든다(새 비밀값을 늘리지 않는다). IP는 경우의 수가 적어 솔트 없는 해시는 바로 역산되기 때문이다. `JWT_SECRET`을 바꾸면 기록이 리셋되는 효과뿐이고(최대 1시간), 기록은 1시간 남짓만 남는다.
 - **정리**: `ProcessingWorker`가 10분마다(`sharesound.play-count.purge-interval`) 창이 끝난 행을 지운다. 다시 돌려도 결과가 같다.
 - **원래 IP**: Tomcat `RemoteIpValve`(`server.request.header.forwarded.strategy: web-server`)가 신뢰하는 중계(`server.tomcat.remoteip.internal-proxies`, 환경변수 `TRUSTED_PROXIES`, 기본 `127.0.0.0/8, ::1/128`)에서 온 요청의 `X-Forwarded-For`만 오른쪽부터 읽어 신뢰 목록이 아닌 첫 주소를 쓴다. 신뢰하지 않는 곳에서 온 헤더는 무시한다.
@@ -342,6 +342,18 @@ Next.js(App Router), TypeScript strict, `any` 금지(ESLint). 패키지는 정�
 - **가상 스레드의 한계(Java 21).** Tomcat 11의 막힌 쓰기는 `Object.wait`로 기다려서 Java 21에서는 가상 스레드가 운반 스레드를 붙잡는다. JDK가 운반 스레드를 늘려 보충하지만 최대 256개(`jdk.virtualThreadScheduler.maxPoolSize`)다. 측정: Java 21에서 멈춘 연결 240개는 응답, 300개는 새 요청이 처리되지 않았다. Java 24 이상(JEP 491)에서는 이 고정이 없어 300개에서도 응답했다. JFR `jdk.VirtualThreadPinned`와 `-Djdk.tracePinnedThreads`는 이 경우를 잡지 못한다(스레드 덤프로 확인했다). 근본 해결은 Java 25(LTS)로 올리거나 미디어를 저장소(S3, CDN)에서 직접 받게 하는 것이다.
 - **알려진 한계.** 이미 저장된 m4a는 다시 처리하지 않아 moov가 뒤에 남는다. 삭제한 항목도 브라우저 캐시에는 남는다. 60분 음원처럼 큰 파일은 헤드리스 Chrome에서 다시 재생할 때 캐시를 쓰지 않았다(작은 파일은 디스크 캐시를 썼다).
 
+## 테스트 DB
+테스트는 같은 코드를 인메모리 H2와 PostgreSQL 16 두 곳에서 돈다. 로컬 기본은 H2(준비가 필요 없다)이고, CI는 둘 다 돈다.
+
+- **바꾸는 법**: 환경변수 `TEST_DB_URL` 하나. 비어 있으면 H2(`MODE=PostgreSQL`), PostgreSQL 주소를 주면 그 DB로 같은 테스트 전체를 돈다. 사용자와 비밀번호는 운영 설정의 기본값(`DB_USER`, `DB_PASSWORD`, `sharesound`)을 쓴다. `build.gradle`이 이 값을 테스트 작업의 입력으로 적어, DB만 바꿔 다시 돌릴 때 Gradle이 "변경 없음"으로 건너뛰지 않는다. Testcontainers는 쓰지 않는다(로컬은 compose의 DB, CI는 GitHub Actions의 `services`).
+- **설정**: 테스트 설정은 `src/test/resources/config/application.yml`에 운영과 다른 값만 둔다. Spring Boot가 `classpath:/application.yml`(운영) 뒤에 `classpath:/config/application.yml`을 읽어 덮어쓴다. 예전에는 테스트 쪽 `application.yml`이 같은 경로라 운영 파일을 통째로 가렸고, 운영 값(가상 스레드 등)과 같은지 테스트가 파일을 따로 읽어 확인했다.
+- **연결 수**: 설정이 다른 컨텍스트를 여럿 캐시해 두고 컨텍스트마다 연결 풀이 따로라, 쉬는 연결을 남기지 않는다(`minimum-idle: 0`, 10초). 기본값이면 PostgreSQL 상한(100)을 넘었다.
+- **데이터가 남는다.** H2는 실행마다 비지만 PostgreSQL은 지난 실행의 행이 남고 id도 이어진다. 테스트는 남은 행이 있어도 통과해야 한다. 개수를 세는 시험은 자기만 쓰는 사용자(이름에 무작위 값)를 만든다. 업로드 파일(`build/test-storage`)은 실행마다 지우므로 남은 행의 파일은 없다.
+- **DB 전체를 훑는 시험**(워커)은 따로 둔 DB를 쓴다(`OwnDatabase`). H2는 다른 이름의 인메모리 DB, PostgreSQL은 같은 DB의 `worker` 스키마이고, 컨텍스트를 만들 때마다 Flyway로 비운 뒤 마이그레이션한다.
+- **시간대**: Hibernate는 `Instant`를 PostgreSQL의 `TIMESTAMP`에 UTC 벽시계로 쓰고 읽는다. JDBC로 `java.sql.Timestamp`를 넣으면 JVM 시간대의 벽시계가 들어가 시간대만큼 어긋난다(H2는 두 방식이 같은 값이라 드러나지 않는다). 테스트는 시각을 JPQL로 넣는다. CI의 PostgreSQL 실행은 `TZ=Asia/Seoul`로 돌려 이 어긋남이 드러나게 한다(러너 기본값 UTC에서는 숨는다). `PlayCounter`는 JDBC로 쓰므로 `play_limits.window_start`에 UTC 벽시계(`LocalDateTime`)를 넘긴다. 예전에는 `Timestamp`로 넘겨 JVM 시간대가 바뀌면(서울에서 쓰고 로스앤젤레스에서 읽으면 17시간) 창이 밀렸다. `PlayCountTest`가 JVM 시간대를 바꿔 가며 확인한다.
+- **확인한 것**: H2에서는 통과하고 PostgreSQL에서는 실패하는 임시 코드(`PlayCounter`의 정수 매개변수를 문자열로 넘김)를 넣으면 H2 28개 통과, PostgreSQL 28개 중 24개 실패(`operator does not exist: integer < character varying`)였다.
+- 알려진 한계: CI는 PostgreSQL을 UTC 시간대로는 돌리지 않는다(H2 실행이 UTC다). 로컬에서 `TZ=UTC`로 PostgreSQL 전체를 돌려 통과를 확인했다. 로컬에서 PostgreSQL 데이터는 계속 쌓이므로 가끔 DB를 지우고 다시 만든다.
+
 ## 결정 기록
 - 트랙과 클립 테이블 분리.
 - 트랙, 클립, 계정 삭제는 소프트 딜리트(`deleted_at`)다. 전역 필터 대신 조회마다 조건을 적고 테스트로 지킨다. 지운 계정의 소셜 연결은 남기되 다시 로그인하면 새 계정을 만든다.
@@ -356,6 +368,7 @@ Next.js(App Router), TypeScript strict, `any` 금지(ESLint). 패키지는 정�
 - 미디어 주소에 버전(`?v=`)을 붙이고 1년 immutable로 캐시한다. 요청 처리는 가상 스레드로 한다.
 - 길이와 파형은 클라이언트가 아니라 서버가 정한다.
 - 큐는 DB와 조건부 UPDATE로 구현한다(별도 메시지 큐 없음).
+- 테스트는 H2(로컬 기본)와 PostgreSQL 16(CI) 둘 다에서 돈다. 테스트 설정은 운영 설정 위에 다른 값만 덮어쓴다.
 - 파일 저장소는 인터페이스로 추상화.
 - API 스펙은 코드에서 만들고 `docs/openapi.json`에 저장해 테스트로 일치를 지킨다. 웹과 앱의 타입은 이 파일에서 만든다.
 - 로그인은 소셜(Google, Kakao)만 둔다. 이메일 비밀번호는 MVP에서 제외. Apple은 iOS 출시 전에 추가한다.

@@ -6,6 +6,7 @@ web, mobile은 아직 없다. 모듈을 만들 때 아래 명령어를 실제 �
 - DB 실행: `docker compose up -d db` (호스트 포트 15432. 다른 프로젝트와 겹치지 않게 골랐다)
 - 백엔드 실행(개발): `cd backend && SPRING_PROFILES_ACTIVE=dev ./gradlew bootRun` (dev 프로파일이 개발용 JWT 비밀키와 `/api/auth/dev` 로그인을 켠다)
 - 백엔드 테스트: `cd backend && ./gradlew test`
+- 백엔드 테스트(PostgreSQL): `docker exec sharesound-db-1 createdb -U sharesound sharesound_test` 한 번 뒤 `cd backend && TEST_DB_URL=jdbc:postgresql://localhost:15432/sharesound_test ./gradlew test`. 기본(H2)과 같은 테스트 전체를 돈다. CI는 둘 다 돈다. 개발 DB `sharesound`를 주지 않는다(시험 데이터가 쌓인다)
 - 웹 실행: `cd web && npm run dev` (백엔드가 떠 있어야 한다. 주소는 `BACKEND_URL`, 기본 `http://localhost:8080`. 처음에는 `npm install`)
 - 웹 타입 생성: `cd web && npm run gen:api` (`docs/openapi.json`이 바뀌면 다시 만들어 함께 커밋. `npm run gen:api:check`가 어긋남을 잡는다)
 - 웹 테스트: `cd web && npm test`
@@ -57,6 +58,8 @@ web, mobile은 아직 없다. 모듈을 만들 때 아래 명령어를 실제 �
 - 응답 레코드(이름이 `Response`로 끝난다)의 원시 타입이 아닌 필드에는 null이 될 수 있으면 `@Schema(nullable = true)`, 아니면 `@NotNull`을 단다. 둘 다 없거나 둘 다 있으면 `ApiContractTest`가 실패한다.
 - `.gitignore`에 `storage/`처럼 앞 `/` 없이 적으면 같은 이름의 소스 패키지(`backend/src/.../storage/`)까지 무시된다. 업로드 폴더는 `backend/.gitignore`에 `/storage/`처럼 앞에 `/`를 붙여 고정한다(main이 컴파일되지 않았던 이력).
 - 시각을 DB에 넣고 다시 비교하는 코드는 DB 정밀도(PostgreSQL 마이크로초)로 자른 값을 쓴다. Linux 시계는 나노초라 CI에서만 실패했다(macOS는 마이크로초).
+- 테스트에서 시각 열을 JDBC로 직접 넣지 않는다(`java.sql.Timestamp`). JVM 시간대의 벽시계가 들어가는데 Hibernate는 PostgreSQL에 UTC 벽시계로 쓰고 읽어, 한국 시간대에서 9시간 어긋나 PostgreSQL에서만 실패했다. JPQL이나 저장소 메서드로 넣는다. 운영 코드가 JDBC로 시각을 쓸 때는 UTC `LocalDateTime`으로 넘긴다(`PlayCounter`).
+- 테스트 설정은 `src/test/resources/config/application.yml`에 다른 값만 둔다. `src/test/resources/application.yml`을 만들면 운영 설정을 통째로 가린다(가린 채로 설정이 어긋나도 몰랐던 이력).
 - 미디어 응답은 `MediaDelivery`로 보낸다(캐시, ETag, 버전 주소). 응답에 캐시 정보를 직접 붙이지 않으면 Spring Security가 `no-store`를 채워 매번 파일 전체를 다시 받았고, 운영체제 스레드에서는 받기를 멈춘 재생기가 요청 스레드를 모두 붙잡았다.
 - 사용자에게 보일 오류는 `ApiException`으로만 던진다. 다른 예외는 500이 되고 문구가 감춰진다. 오류 응답은 MockMvc가 아니라 실제 포트로 시험한다(`ErrorContractTest`. 서버 오류가 401로 나가던 것을 MockMvc가 놓친 이력).
 - 삭제는 소프트 딜리트다. 사용자, 트랙, 클립을 읽는 조회에는 `deleted_at is null` 조건을 적는다(전역 필터 없음). `SoftDeleteQueryTest`가 지키고, 새 GET 경로는 `DeletionTest`에 검사를 더한다.

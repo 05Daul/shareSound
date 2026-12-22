@@ -12,6 +12,7 @@ import com.sharesound.user.User;
 import com.sharesound.user.UserRepository;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.BeforeEach;
@@ -66,9 +67,15 @@ class TrackApiTest {
         return m.group(1);
     }
 
+    /**
+     * 개발용 로그인은 이름이 같으면 같은 사용자다. 다른 테스트 클래스(같은 이름을 쓴다)나 지난 실행(PostgreSQL은 데이터가
+     * 남는다)의 업로드가 개수 검사에 섞이지 않게 테스트마다 이름 뒤에 붙인다.
+     */
+    private final String run = "-" + UUID.randomUUID().toString().substring(0, 8);
+
     private String login(String name) throws Exception {
         String body = mvc.perform(post("/api/auth/dev").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"name\":\"" + name + "\"}")).andReturn().getResponse().getContentAsString();
+                .content("{\"name\":\"" + name + run + "\"}")).andReturn().getResponse().getContentAsString();
         return field(body, "accessToken");
     }
 
@@ -108,7 +115,7 @@ class TrackApiTest {
                 .andExpect(jsonPath("$.durationSec").value(200))
                 .andExpect(jsonPath("$.waveform.length()").value(0))
                 .andExpect(jsonPath("$.audioUrl").doesNotExist())
-                .andExpect(jsonPath("$.user.name").value("up1"));
+                .andExpect(jsonPath("$.user.name").value("up1" + run));
     }
 
     @Test
