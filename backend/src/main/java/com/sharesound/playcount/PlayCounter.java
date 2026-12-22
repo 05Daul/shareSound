@@ -2,10 +2,11 @@ package com.sharesound.playcount;
 
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
-import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.Base64;
 import javax.crypto.Mac;
@@ -23,6 +24,9 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>판정은 행마다 조건부 UPDATE 한 번과 "있으면 무시하는" INSERT 한 번이다. 같은 행을 동시에 고치려는 요청은
  * DB가 줄을 세우고 뒤의 요청은 바뀐 행으로 조건을 다시 본다. 그래서 서버가 여러 대이거나 동시에 와도 두 번 세지 않는다.
  * 호출하는 쪽의 트랜잭션 안에서 돌아야 하므로(항목의 숫자를 올리는 갱신과 함께 커밋되거나 함께 취소된다) 트랜잭션을 요구한다.
+ *
+ * <p>{@code window_start}(시간대 없는 TIMESTAMP)에는 UTC 벽시계를 쓴다(PostgreSQL에서 Hibernate가 다른 시각 열에 쓰는 기준과 같다).
+ * {@code java.sql.Timestamp}로 넘기면 JVM 시간대의 벽시계가 들어가, JVM 시간대가 바뀌거나 서버마다 다르면 창이 그 차이만큼 밀린다.
  */
 @Component
 public class PlayCounter {
@@ -57,7 +61,7 @@ public class PlayCounter {
     @Transactional
     public int purgeExpired() {
         return jdbc.sql("delete from play_limits where window_start <= :cutoff")
-                .param("cutoff", Timestamp.from(now().minus(WINDOW))).update();
+                .param("cutoff", utc(now().minus(WINDOW))).update();
     }
 
     /**
@@ -68,11 +72,16 @@ public class PlayCounter {
         return clock.instant().truncatedTo(ChronoUnit.MICROS);
     }
 
+    /** 시간대 없는 TIMESTAMP 열에 넣을 UTC 벽시계. JVM 시간대와 상관없이 같은 값이 된다. */
+    static LocalDateTime utc(Instant instant) {
+        return LocalDateTime.ofInstant(instant, ZoneOffset.UTC);
+    }
+
     private boolean take(Kind kind, long itemId, String scope, String value, int limit, Instant now) {
         String subject = Base64.getUrlEncoder().withoutPadding()
                 .encodeToString(hmac(hashKey, scope + "\0" + value));
-        Timestamp nowTs = Timestamp.from(now);
-        Timestamp cutoff = Timestamp.from(now.minus(WINDOW));
+        LocalDateTime nowUtc = utc(now);
+        LocalDateTime cutoffUtc = utc(now.minus(WINDOW));
         // 창이 지났으면 새 창을 1번으로 시작하고, 창 안이면 한도 미만일 때만 1을 더한다. SET의 열은 바뀌기 전 값이다.
         int updated = jdbc.sql("""
                         update play_limits set
@@ -80,7 +89,7 @@ public class PlayCounter {
                           window_start = case when window_start <= :cutoff then :now else window_start end
                         where kind = :kind and item_id = :item and scope = :scope and subject = :subject
                           and (window_start <= :cutoff or hits < :limit)""")
-                .param("cutoff", cutoff).param("now", nowTs).param("kind", kind.name()).param("item", itemId)
+                .param("cutoff", cutoffUtc).param("now", nowUtc).param("kind", kind.name()).param("item", itemId)
                 .param("scope", scope).param("subject", subject).param("limit", limit)
                 .update();
         if (updated == 1) return true;
@@ -88,7 +97,7 @@ public class PlayCounter {
                         insert into play_limits (kind, item_id, scope, subject, window_start, hits)
                         values (:kind, :item, :scope, :subject, :now, 1) on conflict do nothing""")
                 .param("kind", kind.name()).param("item", itemId).param("scope", scope)
-                .param("subject", subject).param("now", nowTs)
+                .param("subject", subject).param("now", nowUtc)
                 .update() == 1;
     }
 
