@@ -48,6 +48,16 @@ public class FakeAudioProcessor implements AudioProcessor {
     }
 
     @Override
+    public void faststartM4a(Path in, Path out) {
+        maybeFail();
+        try {
+            Files.copy(in, out);
+        } catch (IOException e) {
+            throw new MediaToolException("쓰지 못했습니다.", e);
+        }
+    }
+
+    @Override
     public List<Integer> waveform(Path file, UploadFormat format) {
         maybeFail();
         return IntStream.range(0, 100).boxed().toList();

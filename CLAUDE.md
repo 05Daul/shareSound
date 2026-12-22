@@ -39,7 +39,7 @@ web, mobile은 아직 없다. 모듈을 만들 때 아래 명령어를 실제 �
 
 ## 업로드
 - 클립 영상은 mp4, mov, webm을 받아 항상 H.264 mp4(최대 720p)로 변환하고 썸네일을 서버가 만든다. 소리 없는 영상, 60초 초과, 4K 초과는 거절한다. 처리 방식은 트랙과 같다(`PROCESSING`으로 시작, 공개 목록은 `READY`만).
-- 업로드한 음원은 `PROCESSING`으로 시작하고 워커가 변환과 파형 계산 뒤 `READY`로 바꾼다. wav는 m4a(AAC)로 바뀌고 원본은 지워진다. 공개 목록은 `READY`만 보여준다. 길이와 파형은 서버가 정한다.
+- 업로드한 음원은 `PROCESSING`으로 시작하고 워커가 변환과 파형 계산 뒤 `READY`로 바꾼다. wav는 m4a(AAC)로 바뀌고, m4a는 다시 인코딩 없이 moov만 앞으로 옮기며, 원본은 지워진다. 공개 목록은 `READY`만 보여준다. 길이와 파형은 서버가 정한다.
 - 로컬에 `ffmpeg`와 `ffprobe`가 필요하다(`brew install ffmpeg`). 없으면 업로드가 503이고, 실제 ffmpeg 테스트(`FfmpegPipelineTest`, `FfmpegVideoPipelineTest`, `FfmpegClipEndToEndTest`)는 건너뛴다.
 - 트랙과 클립의 상태를 바꾸는 DB 갱신은 모두 조건부(`status = PROCESSING`일 때만)로 쓴다. 워커는 재실행과 동시 실행에도 안전해야 한다.
 - 재생 수와 조회 수는 `PlayCounter`를 거쳐서만 올린다(보는 사람 1시간 1번, IP 1시간 10번, 웹은 5초 재생 후). Next는 `X-Forwarded-For`를 붙이지 않으므로 운영에서는 웹 서버 앞 중계가 붙이고, `TRUSTED_PROXIES`는 백엔드에 직접 붙는 주소로 정한다.
@@ -55,6 +55,9 @@ web, mobile은 아직 없다. 모듈을 만들 때 아래 명령어를 실제 �
 - 프론트는 TypeScript만 쓰고 `any`를 쓰지 않는다. 스타일의 색, 간격, 크기는 `web/src/styles/tokens.css`의 CSS 변수로만 정하고 컴포넌트 CSS에 직접 쓰지 않는다.
 - 저장소 키(`*_key`)는 API 응답에 내보내지 않고 URL로 바꾼다. 엔티티 getter를 응답 필드에 그대로 복사하지 않는다(`avatarKey` 노출 이력, `ApiContractTest`가 막는다).
 - 응답 레코드(이름이 `Response`로 끝난다)의 원시 타입이 아닌 필드에는 null이 될 수 있으면 `@Schema(nullable = true)`, 아니면 `@NotNull`을 단다. 둘 다 없거나 둘 다 있으면 `ApiContractTest`가 실패한다.
+- `.gitignore`에 `storage/`처럼 앞 `/` 없이 적으면 같은 이름의 소스 패키지(`backend/src/.../storage/`)까지 무시된다. 업로드 폴더는 `backend/.gitignore`에 `/storage/`처럼 앞에 `/`를 붙여 고정한다(main이 컴파일되지 않았던 이력).
+- 시각을 DB에 넣고 다시 비교하는 코드는 DB 정밀도(PostgreSQL 마이크로초)로 자른 값을 쓴다. Linux 시계는 나노초라 CI에서만 실패했다(macOS는 마이크로초).
+- 미디어 응답은 `MediaDelivery`로 보낸다(캐시, ETag, 버전 주소). 응답에 캐시 정보를 직접 붙이지 않으면 Spring Security가 `no-store`를 채워 매번 파일 전체를 다시 받았고, 운영체제 스레드에서는 받기를 멈춘 재생기가 요청 스레드를 모두 붙잡았다.
 - 실수 이력이 생기면 이 항목에 한두 줄로 추가한다.
 
 ## 완료 기준

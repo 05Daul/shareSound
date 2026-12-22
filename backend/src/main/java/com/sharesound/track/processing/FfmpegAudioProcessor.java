@@ -99,6 +99,18 @@ public class FfmpegAudioProcessor implements AudioProcessor {
                 "-vn", "-map", "0:a:0", "-c:a", "aac", "-b:a", bitrate + "k", "-ac", String.valueOf(channels)));
         if (info.sampleRate() > 48000) cmd.addAll(List.of("-ar", "48000"));
         cmd.addAll(List.of("-movflags", "+faststart", out.toString()));
+        run(cmd);
+    }
+
+    /** 오디오 스트림만 그대로 복사한다(-c copy). 디코딩하지 않으므로 음질이 변하지 않고, 커버 그림 스트림은 버린다. */
+    @Override
+    public void faststartM4a(Path in, Path out) {
+        run(List.of(props.ffmpegPath(), "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+                "-protocol_whitelist", "file", "-f", "mov", "-i", in.toString(),
+                "-vn", "-map", "0:a:0", "-c", "copy", "-movflags", "+faststart", out.toString()));
+    }
+
+    private void run(List<String> cmd) {
         try (Run run = runner.start(cmd)) {
             run.process.getInputStream().readAllBytes();
             if (run.finish() != 0) throw new MediaToolException("ffmpeg 변환에 실패했습니다. " + run.errorTail());

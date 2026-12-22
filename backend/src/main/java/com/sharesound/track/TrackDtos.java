@@ -1,5 +1,6 @@
 package com.sharesound.track;
 
+import com.sharesound.common.MediaDelivery;
 import com.sharesound.user.UserDtos.UserResponse;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
@@ -17,7 +18,7 @@ public final class TrackDtos {
     public record TrackMeta(@NotBlank @Size(max = 100) String title) {}
 
     /**
-     * audioUrl은 READY일 때만 있다. waveform은 READY가 되기 전에는 비어 있다.
+     * audioUrl은 READY일 때만 있다. 미디어 주소에는 파일이 바뀌면 바뀌는 v가 붙는다(MediaDelivery). waveform은 READY가 되기 전에는 비어 있다.
      * failureReason은 소유자 목록에서만 채운다.
      */
     public record TrackResponse(
@@ -30,8 +31,9 @@ public final class TrackDtos {
             return new TrackResponse(
                     t.getId(), t.getTitle(), t.getDurationSec(), parseWaveform(t.getWaveform()), t.getPlays(),
                     t.getCreatedAt(), UserResponse.from(t.getUser()), t.getStatus(),
-                    ready ? "/api/tracks/" + t.getId() + "/audio" : null,
-                    t.getCoverKey() == null ? null : "/api/tracks/" + t.getId() + "/cover",
+                    ready ? MediaDelivery.versioned("/api/tracks/" + t.getId() + "/audio", t.getAudioKey(), t.getCreatedAt()) : null,
+                    t.getCoverKey() == null ? null
+                            : MediaDelivery.versioned("/api/tracks/" + t.getId() + "/cover", t.getCoverKey(), t.getCreatedAt()),
                     forOwner ? t.getFailureReason() : null);
         }
     }

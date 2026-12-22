@@ -230,8 +230,8 @@ class ClipApiTest {
         assertThat(storage.load(sourceKey).exists()).isFalse();
         mvc.perform(get("/api/clips/" + id))
                 .andExpect(jsonPath("$.status").value("READY"))
-                .andExpect(jsonPath("$.videoUrl").value("/api/clips/" + id + "/video"))
-                .andExpect(jsonPath("$.thumbnailUrl").value("/api/clips/" + id + "/thumbnail"));
+                .andExpect(jsonPath("$.videoUrl").value(org.hamcrest.Matchers.startsWith("/api/clips/" + id + "/video?v=")))
+                .andExpect(jsonPath("$.thumbnailUrl").value(org.hamcrest.Matchers.startsWith("/api/clips/" + id + "/thumbnail?v=")));
         mvc.perform(get("/api/clips/" + id + "/video")).andExpect(status().isOk()).andExpect(content().contentType("video/mp4"));
         mvc.perform(get("/api/clips/" + id + "/thumbnail")).andExpect(status().isOk()).andExpect(content().contentType("image/jpeg"));
     }

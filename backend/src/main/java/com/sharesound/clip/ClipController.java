@@ -5,6 +5,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import com.sharesound.clip.ClipDtos.ClipMeta;
 import com.sharesound.clip.ClipDtos.ClipResponse;
+import com.sharesound.common.MediaDelivery;
 import com.sharesound.common.PageResponse;
 import com.sharesound.track.UploadFiles.StoredFile;
 import com.sharesound.playcount.PlayViewers;
@@ -84,6 +85,6 @@ public class ClipController {
     }
 
     private static ResponseEntity<Resource> file(StoredFile file) {
-        return ResponseEntity.ok().contentType(file.format().mediaType()).body(file.resource());
+        return MediaDelivery.immutable(file.resource(), file.format().mediaType());
     }
 }

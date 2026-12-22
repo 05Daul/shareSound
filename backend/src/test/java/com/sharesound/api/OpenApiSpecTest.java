@@ -63,6 +63,13 @@ class OpenApiSpecTest {
                 if ((status == 401) != secured) {
                     mismatches.add(op.getKey().toUpperCase() + " " + path.getKey() + " 스펙=" + (secured ? "로그인 필요" : "공개") + " 실제=" + status);
                 }
+                // 스펙에는 HEAD가 없지만 GET이 있는 경로는 HEAD도 받는다. 인증 규칙은 GET과 같아야 한다.
+                if (op.getKey().equals("get")) {
+                    int head = mvc.perform(request(HttpMethod.HEAD, path.getKey().replace("{id}", "1"))).andReturn().getResponse().getStatus();
+                    if ((head == 401) != secured) {
+                        mismatches.add("HEAD " + path.getKey() + " 스펙=" + (secured ? "로그인 필요" : "공개") + " 실제=" + head);
+                    }
+                }
             }
         }
         assertThat(checked).as("검사한 경로 수. 작으면 스펙이 비었다").isGreaterThan(20);

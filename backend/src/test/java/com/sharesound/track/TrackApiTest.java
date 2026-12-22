@@ -146,7 +146,7 @@ class TrackApiTest {
         mvc.perform(get("/api/tracks/" + id))
                 .andExpect(jsonPath("$.status").value("READY"))
                 .andExpect(jsonPath("$.waveform.length()").value(100))
-                .andExpect(jsonPath("$.audioUrl").value("/api/tracks/" + id + "/audio"));
+                .andExpect(jsonPath("$.audioUrl").value(org.hamcrest.Matchers.startsWith("/api/tracks/" + id + "/audio?v=")));
         mvc.perform(get("/api/tracks/" + id + "/audio")).andExpect(status().isOk()).andExpect(content().contentType("audio/mp4"));
     }
 
