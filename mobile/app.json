@@ -1,0 +1,20 @@
+{
+  "expo": {
+    "name": "shareSound",
+    "slug": "sharesound",
+    "scheme": "sharesound",
+    "version": "0.0.1",
+    "platforms": ["ios", "android"],
+    "orientation": "default",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0e1116",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.sharesound.app"
+    },
+    "android": {
+      "package": "com.sharesound.app"
+    },
+    "plugins": ["expo-router"]
+  }
+}

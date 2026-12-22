@@ -19,12 +19,15 @@ while IFS= read -r f; do
 done < <(git diff --cached --name-only --diff-filter=ACMR)
 
 # 2) 새로 들어가는 줄의 비밀값. 줄마다 프로세스를 띄우면 생성 파일처럼 큰 변경에서 너무 느려서,
-#    "파일:내용" 줄을 한 번 모아 두고 패턴마다 grep을 한 번씩만 돌린다.
+#    파일 이름과 내용을 이은 줄을 한 번 모아 두고 패턴마다 grep을 한 번씩만 돌린다.
+#    둘 사이에는 글에 나오지 않는 문자(\001)를 둔다. ":"로 이으면 이름과 내용이 한 값처럼 읽혀, tokens.ts의 평범한 줄을 막고
+#    (token + ":" + 값) "<"로 시작하는 줄(HTML, XML)은 자리표시값으로 보아 통째로 검사에서 뺐다.
+SEP=$'\001'
 tmp=$(mktemp) || exit 1
 trap 'rm -f "$tmp"' EXIT
 
 git diff --cached -U0 --no-color --diff-filter=ACMR \
-  | awk '/^\+\+\+ b\//{f=substr($0,7)} /^\+[^+]/{print f ":" substr($0,2)}' \
+  | awk '/^\+\+\+ b\//{f=substr($0,7)} /^\+[^+]/{print f "\001" substr($0,2)}' \
   | grep -v 'secret-ok' \
   | grep -Ev '[:=][[:space:]]*["'"'"']?(\$\{|\$[A-Z_]|<|your[-_]|changeme|xxx)' > "$tmp" || true
 
@@ -40,7 +43,7 @@ patterns=(
   "(secret|passw(or)?d|token|api[_-]?key|private[_-]?key|client[_-]?secret|access[_-]?key)[A-Za-z0-9_.-]*[\"']?[[:space:]]*[:=][[:space:]]*[\"'][A-Za-z0-9+/_=.-]{12,}"
 )
 for p in "${patterns[@]}"; do
-  hits=$(grep -Ei -e "$p" "$tmp" | cut -c1-140 || true)
+  hits=$(grep -Ei -e "$p" "$tmp" | tr "$SEP" ':' | cut -c1-140 || true)
   if [ -n "$hits" ]; then
     report "비밀값으로 보이는 줄:"
     printf '    %s\n' "$hits" | head -5 >&2
@@ -49,7 +52,7 @@ done
 
 # 따옴표 없는 값은 설정 파일에서만 본다. 코드의 `token = request.getToken()` 같은 줄을 오인하지 않기 위해서다.
 config_pattern="(secret|passw(or)?d|token|api[_-]?key|private[_-]?key|client[_-]?secret|access[_-]?key)[A-Za-z0-9_.-]*[[:space:]]*[:=][[:space:]]*[A-Za-z0-9+/_=.-]{12,}"
-hits=$(grep -E '^[^:]*\.(yml|yaml|properties|env|conf|toml|ini):' "$tmp" | grep -Ei -e "$config_pattern" | cut -c1-140 || true)
+hits=$(grep -E "^[^$SEP]*\.(yml|yaml|properties|env|conf|toml|ini)$SEP" "$tmp" | grep -Ei -e "$config_pattern" | tr "$SEP" ':' | cut -c1-140 || true)
 if [ -n "$hits" ]; then
   report "비밀값으로 보이는 설정 줄:"
   printf '    %s\n' "$hits" | head -5 >&2
