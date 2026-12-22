@@ -5,6 +5,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -21,15 +23,31 @@ public class ToolRunner {
     });
 
     private final ProcessingProperties props;
+    private final Set<Process> running = ConcurrentHashMap.newKeySet();
+    private volatile boolean stopping;
 
     public ToolRunner(ProcessingProperties props) {
         this.props = props;
     }
 
+    /** 돌던 도구를 모두 끝내고 새로 시작하지 않는다. 기다리던 쪽은 실패로 끝난다. */
+    public void stopAll() {
+        stopping = true;
+        running.forEach(Process::destroyForcibly);
+    }
+
+    public boolean isStopping() {
+        return stopping;
+    }
+
     public Run start(List<String> cmd) throws IOException {
+        if (stopping) throw new IOException("서버가 꺼지는 중입니다.");
         Path errFile = Files.createTempFile("ffmpeg-err-", ".log");
         try {
             Process process = new ProcessBuilder(cmd).redirectError(errFile.toFile()).start();
+            running.add(process);
+            process.onExit().thenRun(() -> running.remove(process));
+            if (stopping) process.destroyForcibly(); // 등록하는 사이에 stopAll이 지나갔다
             ScheduledFuture<?> kill = WATCHDOG.schedule(process::destroyForcibly, props.toolTimeout().toMillis(), TimeUnit.MILLISECONDS);
             return new Run(process, errFile, kill);
         } catch (IOException | RuntimeException e) {
@@ -39,7 +57,7 @@ public class ToolRunner {
     }
 
     /** 실행 중인 프로세스. 닫으면 감시를 풀고 오류 파일을 지운다. */
-    public static final class Run implements AutoCloseable {
+    public final class Run implements AutoCloseable {
         public final Process process;
         private final Path errFile;
         private final ScheduledFuture<?> kill;

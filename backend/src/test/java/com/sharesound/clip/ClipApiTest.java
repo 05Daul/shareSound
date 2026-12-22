@@ -255,7 +255,7 @@ class ClipApiTest {
         mvc.perform(get("/api/clips/" + id)).andExpect(jsonPath("$.status").value("FAILED"))
                 .andExpect(jsonPath("$.failureReason").doesNotExist());
         mvc.perform(get("/api/me/clips").header("Authorization", "Bearer " + token))
-                .andExpect(jsonPath("$.items[?(@.id==" + id + ")].failureReason").value(org.hamcrest.Matchers.hasItem("가짜 변환 실패")));
+                .andExpect(jsonPath("$.items[?(@.id==" + id + ")].failureReason").value(org.hamcrest.Matchers.hasItem(com.sharesound.media.ProcessingJobs.FAILED)));
         mvc.perform(get("/api/clips/" + id + "/video")).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.message").value("처리에 실패한 클립입니다."));
     }

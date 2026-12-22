@@ -2,16 +2,13 @@ package com.sharesound.clip.processing;
 
 import com.sharesound.clip.Clip;
 import com.sharesound.clip.ClipRepository;
-import com.sharesound.media.ProcessingProperties;
+import com.sharesound.media.ProcessingJobs;
 import com.sharesound.storage.FileStorage;
 import com.sharesound.track.UploadFormat;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Instant;
-import java.util.Comparator;
-import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -27,95 +24,71 @@ public class ClipProcessor {
     private final ClipRepository clips;
     private final FileStorage storage;
     private final VideoProcessor video;
-    private final ProcessingProperties props;
+    private final ProcessingJobs jobs;
 
-    public ClipProcessor(ClipRepository clips, FileStorage storage, VideoProcessor video, ProcessingProperties props) {
+    public ClipProcessor(ClipRepository clips, FileStorage storage, VideoProcessor video, ProcessingJobs jobs) {
         this.clips = clips;
         this.storage = storage;
         this.video = video;
-        this.props = props;
+        this.jobs = jobs;
     }
 
     public void process(Long id) {
-        Instant now = Instant.now();
-        if (clips.claim(id, now, now.minus(props.staleAfter())) == 0) return; // 남이 잡았거나 이미 끝났다
-        Clip clip = clips.findById(id).orElse(null);
-        if (clip == null) return;
-
-        String sourceKey = clip.getVideoKey();
         String videoKey = "clips/video/derived/" + id + ".mp4";
         String thumbKey = "clips/thumb/" + id + ".jpg";
-        boolean wrote = false;
-        Path dir = null;
-        try {
-            UploadFormat format = UploadFormat.fromKey(sourceKey)
-                    .orElseThrow(() -> new IllegalStateException("알 수 없는 저장 형식입니다: " + sourceKey));
-            dir = Files.createTempDirectory("sharesound-");
-            Path in = dir.resolve("in." + format.extension());
-            try (InputStream source = storage.open(sourceKey)) {
-                Files.copy(source, in);
-            }
-            VideoInfo info = video.probe(in, format);
-
-            Path out = dir.resolve("out.mp4");
-            video.transcode(in, out, info);
-            Path thumb = dir.resolve("thumb.jpg");
-            video.thumbnail(out, thumb, info.durationSec());
-
-            wrote = true;
-            try (InputStream converted = Files.newInputStream(out)) {
-                storage.put(videoKey, converted);
-            }
-            try (InputStream picture = Files.newInputStream(thumb)) {
-                storage.put(thumbKey, picture);
+        jobs.process(clips, "클립", id, new ProcessingJobs.Job() {
+            @Override
+            public void run(Path dir) throws Exception {
+                convert(id, videoKey, thumbKey, dir);
             }
 
-            if (clips.complete(id, videoKey, thumbKey) == 0) {
-                deleteQuietly(videoKey); // 처리하는 사이에 클립이 삭제됐다
+            @Override
+            public void discard() {
+                deleteQuietly(videoKey);
                 deleteQuietly(thumbKey);
-                return;
             }
-            deleteQuietly(sourceKey);
-        } catch (Exception e) {
-            handleFailure(id, clip.getAttempts(), wrote ? videoKey : null, wrote ? thumbKey : null, e);
-        } finally {
-            deleteRecursively(dir);
-        }
+        });
     }
 
-    private void handleFailure(Long id, int attempts, String videoKey, String thumbKey, Exception e) {
-        String reason = reasonOf(e);
-        if (attempts >= props.maxAttempts()) {
-            log.error("클립 {} 처리에 {}번 실패해 FAILED로 둡니다.", id, attempts, e);
-            deleteQuietly(videoKey);
-            deleteQuietly(thumbKey);
-            clips.fail(id, reason);
-        } else {
-            log.warn("클립 {} 처리 실패({}/{}). 다시 시도합니다. {}", id, attempts, props.maxAttempts(), reason);
-            clips.release(id, reason);
+    private void convert(Long id, String videoKey, String thumbKey, Path dir) throws IOException {
+        Clip clip = clips.findById(id).orElse(null);
+        if (clip == null) return; // 잡은 직후에 삭제됐다
+        String sourceKey = clip.getVideoKey();
+        UploadFormat format = UploadFormat.fromKey(sourceKey)
+                .orElseThrow(() -> new IllegalStateException("알 수 없는 저장 형식입니다: " + sourceKey));
+        Path in = dir.resolve("in." + format.extension());
+        try (InputStream source = storage.open(sourceKey)) {
+            Files.copy(source, in);
         }
-    }
+        VideoInfo info = video.probe(in, format);
 
-    private static String reasonOf(Exception e) {
-        String message = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-        return message.length() <= 500 ? message : message.substring(message.length() - 500);
+        Path out = dir.resolve("out.mp4");
+        video.transcode(in, out, info);
+        Path thumb = dir.resolve("thumb.jpg");
+        video.thumbnail(out, thumb, info.durationSec());
+
+        try (InputStream converted = Files.newInputStream(out)) {
+            storage.put(videoKey, converted);
+        }
+        try (InputStream picture = Files.newInputStream(thumb)) {
+            storage.put(thumbKey, picture);
+        }
+
+        if (clips.complete(id, videoKey, thumbKey) == 0) {
+            if (!clips.existsById(id)) { // 처리하는 사이에 클립이 삭제됐다
+                deleteQuietly(videoKey);
+                deleteQuietly(thumbKey);
+            }
+            return;
+        }
+        deleteQuietly(sourceKey);
     }
 
     private void deleteQuietly(String key) {
-        if (key == null) return;
         try {
             storage.delete(key);
         } catch (IOException e) {
             log.warn("파일을 지우지 못했습니다. key={}", key, e);
-        }
-    }
-
-    private static void deleteRecursively(Path dir) {
-        if (dir == null) return;
-        try (Stream<Path> paths = Files.walk(dir)) {
-            paths.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
-        } catch (IOException e) {
-            log.warn("임시 폴더를 지우지 못했습니다. {}", dir, e);
         }
     }
 }

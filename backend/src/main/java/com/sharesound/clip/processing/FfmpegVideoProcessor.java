@@ -108,12 +108,16 @@ public class FfmpegVideoProcessor implements VideoProcessor {
         // 회전 정보는 ffmpeg가 먼저 적용한다.
         String scale = shrinkShortSide(MAX_SHORT_SIDE) + ",format=yuv420p";
         List<String> cmd = new ArrayList<>(List.of(props.ffmpegPath(), "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
-                "-protocol_whitelist", "file", "-f", demuxerOf(in), "-i", in.toString(),
+                "-protocol_whitelist", "file", "-threads", threads(), "-f", demuxerOf(in), "-i", in.toString(),
                 "-map", "0:" + info.videoIndex(), "-map", "0:" + info.audioIndex(), "-vf", scale));
         if (info.fps() > 30.5) cmd.addAll(List.of("-r", "30"));
-        cmd.addAll(List.of("-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-profile:v", "high",
+        cmd.addAll(List.of("-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-profile:v", "high", "-threads", threads(),
                 "-c:a", "aac", "-b:a", "128k", "-ac", "2", "-movflags", "+faststart", out.toString()));
         runAndCheck(cmd, "영상 변환에 실패했습니다.");
+    }
+
+    private String threads() {
+        return String.valueOf(props.ffmpegThreads());
     }
 
     /** 짧은 변이 max를 넘으면 줄이고(키우지 않는다), 다른 변은 비율대로 짝수로 맞춘다. */

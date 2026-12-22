@@ -1,5 +1,6 @@
 package com.sharesound.track;
 
+import com.sharesound.media.ProcessingQueue;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -12,7 +13,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
 
-public interface TrackRepository extends JpaRepository<Track, Long> {
+public interface TrackRepository extends JpaRepository<Track, Long>, ProcessingQueue {
     List<Track> findAllByOrderByCreatedAtDesc();
 
     @EntityGraph(attributePaths = "user")
@@ -37,19 +38,25 @@ public interface TrackRepository extends JpaRepository<Track, Long> {
             + "where t.id = :id and t.status = com.sharesound.track.TrackStatus.READY")
     int incrementPlays(@Param("id") Long id);
 
-    // ---- 처리 워커용. 모두 조건부 갱신이라 여러 번 실행하거나 동시에 실행해도 안전하다. ----
+    // ---- 처리 워커용(ProcessingQueue) ----
 
-    @Query("select t.id from Track t where t.status = com.sharesound.track.TrackStatus.PROCESSING "
+    @Override
+    @Query("select t.id from Track t where t.status = com.sharesound.track.TrackStatus.PROCESSING and t.attempts < :maxAttempts "
             + "and (t.processingStartedAt is null or t.processingStartedAt < :staleBefore) order by t.id")
-    List<Long> findProcessable(@Param("staleBefore") Instant staleBefore, Pageable pageable);
+    List<Long> findProcessable(@Param("staleBefore") Instant staleBefore, @Param("maxAttempts") int maxAttempts, Pageable pageable);
 
-    /** 바뀐 행이 1개면 내가 잡은 것이다. */
+    @Override
     @Modifying(clearAutomatically = true)
     @Transactional
     @Query("update Track t set t.processingStartedAt = :now, t.attempts = t.attempts + 1 "
-            + "where t.id = :id and t.status = com.sharesound.track.TrackStatus.PROCESSING "
+            + "where t.id = :id and t.status = com.sharesound.track.TrackStatus.PROCESSING and t.attempts < :maxAttempts "
             + "and (t.processingStartedAt is null or t.processingStartedAt < :staleBefore)")
-    int claim(@Param("id") Long id, @Param("now") Instant now, @Param("staleBefore") Instant staleBefore);
+    int claim(@Param("id") Long id, @Param("now") Instant now, @Param("staleBefore") Instant staleBefore,
+              @Param("maxAttempts") int maxAttempts);
+
+    @Override
+    @Query("select coalesce(max(t.attempts), 0) from Track t where t.id = :id")
+    int attemptsOf(@Param("id") Long id);
 
     /** 아직 PROCESSING인 행만 완료로 바꾼다. 처리 중에 삭제됐으면 0을 돌려준다. */
     @Modifying(clearAutomatically = true)
@@ -59,16 +66,32 @@ public interface TrackRepository extends JpaRepository<Track, Long> {
             + "where t.id = :id and t.status = com.sharesound.track.TrackStatus.PROCESSING")
     int complete(@Param("id") Long id, @Param("audioKey") String audioKey, @Param("waveform") String waveform);
 
+    @Override
     @Modifying(clearAutomatically = true)
     @Transactional
     @Query("update Track t set t.status = com.sharesound.track.TrackStatus.FAILED, t.processingStartedAt = null, "
             + "t.failureReason = :reason where t.id = :id and t.status = com.sharesound.track.TrackStatus.PROCESSING")
     int fail(@Param("id") Long id, @Param("reason") String reason);
 
-    /** 다음 주기에 다시 집을 수 있게 선점을 푼다. */
+    @Override
     @Modifying(clearAutomatically = true)
     @Transactional
     @Query("update Track t set t.processingStartedAt = null, t.failureReason = :reason "
             + "where t.id = :id and t.status = com.sharesound.track.TrackStatus.PROCESSING")
     int release(@Param("id") Long id, @Param("reason") String reason);
+
+    @Override
+    @Modifying(clearAutomatically = true)
+    @Transactional
+    @Query("update Track t set t.processingStartedAt = null, t.attempts = t.attempts - 1 "
+            + "where t.id = :id and t.status = com.sharesound.track.TrackStatus.PROCESSING and t.attempts > 0")
+    int requeue(@Param("id") Long id);
+
+    @Override
+    @Modifying(clearAutomatically = true)
+    @Transactional
+    @Query("update Track t set t.status = com.sharesound.track.TrackStatus.FAILED, t.processingStartedAt = null, "
+            + "t.failureReason = :reason where t.status = com.sharesound.track.TrackStatus.PROCESSING and t.attempts >= :maxAttempts "
+            + "and (t.processingStartedAt is null or t.processingStartedAt < :staleBefore)")
+    int failExhausted(@Param("staleBefore") Instant staleBefore, @Param("maxAttempts") int maxAttempts, @Param("reason") String reason);
 }
