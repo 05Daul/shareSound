@@ -22,7 +22,7 @@ mobile (Expo, TS) ─┘                        └─ 파일 저장소 (개발:
 
 - `users(id, name, email NULL, avatar_url, created_at)`
 - `social_accounts(id, user_id, provider, provider_user_id)`
-- `refresh_tokens(id, user_id, token_hash, expires_at, revoked)`
+- `refresh_tokens(id, user_id, family, token_hash, expires_at, used_at NULL, revoked)`
 - `tracks(id, user_id, title, audio_key, cover_key, duration_sec, waveform, plays, created_at)`
 - `clips(id, user_id, track_id NULL, caption, video_key, thumb_key NULL, duration_sec, views, status, attempts, processing_started_at, failure_reason, created_at)`
 
@@ -139,7 +139,13 @@ common/    예외 처리, PageResponse, Paging
 클라이언트(웹, 앱)가 소셜 SDK로 로그인해 받은 토큰을 `/api/auth/social`로 보낸다. 서버는 제공자에게 검증하고 자체 JWT를 발급한다.
 
 - 액세스 토큰: JWT(HS256), 15분. 비밀키는 환경변수 `JWT_SECRET`(32바이트 이상).
-- 리프레시 토큰: 무작위 값, 30일. 서버에는 SHA-256 해시만 저장한다. 사용할 때마다 교체하고, 폐기된 토큰이 다시 오면 그 사용자의 모든 토큰을 폐기한다.
+- 리프레시 토큰: 무작위 값, 30일. 서버에는 SHA-256 해시만 저장한다. 사용할 때마다 교체한다.
+  - **묶음(`family`)**: 로그인 한 번(기기 하나)에서 이어진 토큰들이다. 묶음마다 지금 쓰는 토큰(`used_at`이 빈 것)은 항상 하나다. 갱신과 로그아웃은 사용자 행을 잠가 한 줄로 세운다.
+  - **바꾼 토큰이 30초 안에 다시 오면 응답 유실로 본다.** 새로 발급하고, 그 사이 나간 토큰은 바꾼 것으로 돌린다. 이 유예가 없을 때는 갱신 중에 새로고침하면 로그아웃됐다(갱신 300ms에서 5번 중 5번).
+  - **30초가 지나 다시 오면 도난으로 보고 그 묶음만 폐기한다.** 다른 기기의 로그인은 둔다. 훔친 토큰을 30초 안에 쓰면 그때는 통과하지만, 주인과 도둑 중 밀려난 쪽이 다음에 갱신할 때(최대 15분 뒤) 드러나 둘 다 끊긴다.
+  - **정리**: 만료되거나 폐기된 토큰은 1시간마다 지운다. 교체된 토큰은 도난을 알아보는 데 쓰므로 만료까지 둔다.
+  - 한계: 응답을 못 받은 채 30초 넘게 끊겼다가 돌아오면 그 기기는 다시 로그인해야 한다.
+- 소셜 검증은 DB 트랜잭션 밖에서 한다(제공자를 기다리는 동안 DB 연결을 잡지 않는다). 카카오 호출은 연결 3초, 응답 5초로 제한한다. 토큰이 틀리면 401, 제공자에 닿지 못하면 503이다. 이름은 50자로 줄인다.
 - Google: ID 토큰의 서명(JWKS), 발급자, 대상(`GOOGLE_CLIENT_ID`), 만료를 확인한다.
 - Kakao: 액세스 토큰으로 카카오 서버를 조회하고 `app_id`가 `KAKAO_APP_ID`와 같은지 확인한다.
 - 새 제공자는 `SocialVerifier` 구현 하나를 `auth/SocialConfig`에 등록해 추가한다.
@@ -181,7 +187,7 @@ Next.js(App Router), TypeScript strict, `any` 금지(ESLint). 패키지는 정�
 - **스타일**: CSS Modules와 **디자인 토큰(CSS 변수)**. 색, 간격, 글자 크기, 모양은 `src/styles/tokens.css`에서만 정하고 컴포넌트 CSS는 변수만 쓴다. 종류별 강조색은 `data-kind="audio|video"`가 `--accent`를 정하는 방식이라 컴포넌트가 색을 모른다. 재사용 컴포넌트는 `src/components/ui/`(Chip, Tabs, Button, ButtonLink, Cover, Avatar, Waveform, Notice, LoadMoreButton, TextField, SelectField, FileField, ProgressBar).
 - **폰 크기 대응**: `viewport-fit=cover`와 `env(safe-area-inset-*)`, `100dvh`, 최소 터치 크기 44px, 글자 크기 `clamp()`, 포스터 격자 `auto-fill`. 파형은 너비에 맞춰 막대 수를 줄인다(최대값 기준으로 묶음).
 - **로그인(BFF 쿠키)**: 웹 서버의 `/auth/dev`, `/auth/refresh`, `/auth/logout`(라우트 핸들러)이 백엔드 `/api/auth/*`를 중계한다. 리프레시 토큰은 본문에서 빼 `ss_refresh` 쿠키(httpOnly, SameSite=Lax, 운영에서 Secure, 30일)로만 내리고, 브라우저에는 `{accessToken, user}`만 준다. 액세스 토큰은 메모리에만 두며 localStorage, sessionStorage에 쓰지 않는다. 서버는 쿠키 유무로 첫 화면의 헤더(로그인 또는 사진 자리)를 정하고, 브라우저는 페이지를 열 때 `/auth/refresh`를 한 번 불러 토큰을 되살린다. rewrites는 `/api/auth/*`를 넘기지 않는다(404). 브라우저가 백엔드 인증 API에 직접 닿지 않는다.
-- **갱신 단일화**(`src/api/session.ts`): 백엔드는 이미 쓴 리프레시 토큰이 다시 오면 그 사용자의 토큰을 모두 폐기하므로, 같은 쿠키로 갱신이 동시에 두 번 나가면 로그아웃된다. 한 탭 안에서는 진행 중인 갱신을 함께 기다리고, 탭 사이에서는 Web Locks API로 줄을 세워 뒤의 탭이 새 쿠키를 쓴다. 인증이 필요한 호출은 `useAuth().api`(openapi-fetch의 `fetch` 자리에 토큰 첨부, 401이면 한 번 갱신 후 재시도, 실패하면 로그아웃 상태)로 한다.
+- **갱신 단일화**(`src/api/session.ts`): 백엔드는 묶음마다 토큰을 하나만 살려 두므로, 같은 쿠키로 갱신이 동시에 두 번 나가면 늦게 저장된 쿠키가 이미 밀려난 것일 수 있다. 한 탭 안에서는 진행 중인 갱신을 함께 기다리고, 탭 사이에서는 Web Locks API로 줄을 세워 뒤의 탭이 새 쿠키를 쓴다. 인증이 필요한 호출은 `useAuth().api`(openapi-fetch의 `fetch` 자리에 토큰 첨부, 401이면 한 번 갱신 후 재시도, 실패하면 로그아웃 상태)로 한다.
 - **`DEV_LOGIN`**: 웹 서버 환경변수가 `true`일 때만 `/login`에 개발용 로그인이 보이고 `/auth/dev`가 열린다. 기본은 꺼짐이고 꺼지면 404다. 요청 때 읽으므로 같은 빌드에서 켜고 끌 수 있다. Google, 카카오 버튼은 자리만 있고 SDK 연동 전이라 비활성이다(`GOOGLE_CLIENT_ID`, `KAKAO_JS_KEY`가 없으면 "설정 없음").
 - **업로드**(`src/api/upload.ts`): 본문(최대 200MB)은 Next 프록시를 거치지 않고 브라우저가 백엔드로 바로 보낸다. 백엔드 출처는 `NEXT_PUBLIC_API_ORIGIN`(기본 `http://localhost:8080`, 빌드 때 정해진다)이고 백엔드 CORS가 웹 출처를 허용해야 한다. 업로드 외의 호출은 같은 출처 `/api`를 쓴다. fetch는 보내는 쪽 진행률을 주지 않아 XMLHttpRequest의 `upload.onprogress`로 진행률을 보이고 취소(abort)를 둔다. 토큰은 session의 메모리에서 읽고(`session.token()`), 만료가 1분 안이면 먼저 갱신하며, 401이면 갱신 단일화를 거쳐 한 번만 다시 보낸다. 서버 오류 본문의 `message`를 그대로 보여 준다.
 - **보내기 전 확인**(`src/lib/uploadRules.ts`): 형식(확장자)과 크기, 제목 100자, 캡션 300자를 브라우저에서 먼저 본다. 백엔드(`application.yml`, `UploadFormat`, `*Dtos`)와 중복이므로 값을 바꾸면 함께 바꾼다. 최종 검사는 서버가 한다.

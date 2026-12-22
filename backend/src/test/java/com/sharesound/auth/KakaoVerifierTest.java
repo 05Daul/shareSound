@@ -46,4 +46,13 @@ class KakaoVerifierTest {
 
         assertThatThrownBy(() -> verifier.verify("tok")).isInstanceOf(AuthException.class);
     }
+
+    @Test
+    void 카카오가_고장이면_토큰_탓으로_돌리지_않고_503이다() {
+        server.expect(requestTo("https://kapi.kakao.com/v1/user/access_token_info"))
+                .andRespond(withStatus(HttpStatus.BAD_GATEWAY));
+
+        assertThatThrownBy(() -> verifier.verify("tok")).isInstanceOfSatisfying(com.sharesound.common.ApiException.class,
+                e -> assertThat(e.status()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
+    }
 }

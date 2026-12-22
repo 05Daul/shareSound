@@ -68,18 +68,13 @@ class AuthFlowTest {
                 .content("{\"provider\":\"\",\"token\":\"\"}")).andExpect(status().isBadRequest());
     }
 
+    /** 옛 토큰을 다시 썼을 때의 판정(응답 유실, 도난)은 AuthSessionTest가 맡는다. */
     @Test
-    void 리프레시하면_새_토큰이_나오고_이전_토큰을_다시_쓰면_모두_폐기된다() throws Exception {
+    void 리프레시하면_새_토큰이_나오고_그_토큰으로_이어서_갱신할_수_있다() throws Exception {
         String refresh1 = field(login("good-r"), "refreshToken");
-        String second = postJson("/api/auth/refresh", "{\"refreshToken\":\"" + refresh1 + "\"}");
-        String refresh2 = field(second, "refreshToken");
+        String refresh2 = field(postJson("/api/auth/refresh", "{\"refreshToken\":\"" + refresh1 + "\"}"), "refreshToken");
         assertThat(refresh2).isNotEqualTo(refresh1);
-
-        mvc.perform(post("/api/auth/refresh").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"refreshToken\":\"" + refresh1 + "\"}")).andExpect(status().isUnauthorized());
-        // 재사용 탐지로 새 토큰도 폐기되어야 한다.
-        mvc.perform(post("/api/auth/refresh").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"refreshToken\":\"" + refresh2 + "\"}")).andExpect(status().isUnauthorized());
+        assertThat(field(postJson("/api/auth/refresh", "{\"refreshToken\":\"" + refresh2 + "\"}"), "refreshToken")).isNotEqualTo(refresh2);
     }
 
     @Test

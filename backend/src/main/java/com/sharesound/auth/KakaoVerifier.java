@@ -2,6 +2,7 @@ package com.sharesound.auth;
 
 import java.util.Map;
 import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
@@ -41,8 +42,10 @@ public class KakaoVerifier implements SocialVerifier {
                     String.valueOf(me.get("id")),
                     (String) account.get("email"),
                     (String) profile.get("nickname"));
-        } catch (RestClientException e) {
+        } catch (HttpClientErrorException e) {
             throw new AuthException("카카오 토큰이 올바르지 않습니다.");
+        } catch (RestClientException e) { // 카카오가 5xx거나 제한 시간 안에 답하지 않았다
+            throw SocialVerifier.unavailable("카카오", e);
         }
     }
 

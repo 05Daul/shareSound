@@ -5,6 +5,7 @@ import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
+import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtException;
@@ -44,8 +45,10 @@ public class GoogleVerifier implements SocialVerifier {
         try {
             Jwt jwt = decoder.decode(token);
             return new SocialProfile(jwt.getSubject(), jwt.getClaimAsString("email"), jwt.getClaimAsString("name"));
-        } catch (JwtException e) {
+        } catch (BadJwtException e) {
             throw new AuthException("Google 토큰이 올바르지 않습니다.");
+        } catch (JwtException e) { // 공개 키를 받지 못했다. 토큰 탓이 아니다
+            throw SocialVerifier.unavailable("Google", e);
         }
     }
 }

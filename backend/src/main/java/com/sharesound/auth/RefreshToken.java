@@ -21,13 +21,21 @@ public class RefreshToken {
     @Column(name = "expires_at", nullable = false)
     private Instant expiresAt;
 
+    @Column(nullable = false, length = 36)
+    private String family;
+
+    /** 새 토큰으로 교체된 시각. 비어 있으면 지금 쓰는 토큰이다. */
+    @Column(name = "used_at")
+    private Instant usedAt;
+
     @Column(nullable = false)
     private boolean revoked;
 
     protected RefreshToken() {}
 
-    public RefreshToken(User user, String tokenHash, Instant expiresAt) {
+    public RefreshToken(User user, String family, String tokenHash, Instant expiresAt) {
         this.user = user;
+        this.family = family;
         this.tokenHash = tokenHash;
         this.expiresAt = expiresAt;
     }
@@ -35,5 +43,6 @@ public class RefreshToken {
     public User getUser() { return user; }
     public boolean isRevoked() { return revoked; }
     public boolean isExpired(Instant now) { return !expiresAt.isAfter(now); }
-    public void revoke() { this.revoked = true; }
+    public String getFamily() { return family; }
+    public Instant getUsedAt() { return usedAt; }
 }
