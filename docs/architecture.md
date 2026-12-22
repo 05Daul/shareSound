@@ -14,7 +14,7 @@ mobile (Expo, TS) ─┘                        └─ 파일 저장소 (개발:
 | --- | --- | --- |
 | `backend/` | Java 21, Spring Boot, JPA, Flyway | API, 인증, 업로드 처리, 메타데이터 저장 |
 | `web/` | TypeScript, Next.js | 웹 화면, 공유 링크 미리보기(서버 렌더링) |
-| `mobile/` | TypeScript, React Native(Expo) | 앱 화면 |
+| `mobile/` | TypeScript, React Native(Expo SDK 58), expo-router | 앱 화면 |
 | DB | PostgreSQL 16 (compose, 호스트 포트 15432) | 사용자, 트랙, 클립 메타데이터 |
 
 ## 도메인
@@ -214,6 +214,29 @@ Next.js(App Router), TypeScript strict, `any` 금지(ESLint). 패키지는 정�
 | `NODE_ENV` | server | `(Next가 정함)` | `production`이면 리프레시 쿠키에 Secure를 붙인다 |
 | `NEXT_PUBLIC_API_ORIGIN` | public | `http://localhost:8080` | 브라우저가 업로드를 직접 보내는 백엔드 출처. 백엔드 `CORS_ALLOWED_ORIGINS`와 맞춘다 |
 
+## 앱(`mobile/`)
+Expo SDK 58(React Native 0.88.2, React 19.3.0), expo-router(`src/app`), TypeScript strict(`noUncheckedIndexedAccess`), `any` 금지(ESLint). 패키지는 정확한 버전으로 고정하고 SDK가 권장하는 짝 버전을 쓴다(`expo install --check`로 확인). 네이티브 폴더(`ios/`, `android/`)는 만들지 않고 Expo Go로 띄운다. 지금은 트랙 목록 한 화면(3-0)이다.
+
+- **API 타입**: 웹과 같은 `docs/openapi.json`에서 `src/api/schema.d.ts`를 생성해 커밋한다(`npm run gen:api`, 확인은 `gen:api:check`). 호출은 `openapi-fetch`이고 `src/api/types.ts`는 생성 타입에 별칭만 단다. 생성 파일이 두 벌이지만 원본이 하나이고 CI가 둘 다 원본과 비교한다.
+- **백엔드 주소**: `EXPO_PUBLIC_API_ORIGIN`(기본 `http://localhost:8080`)을 `src/lib/env.ts`에서만 읽는다(`env.test.ts`가 막는다). Expo가 번들 때 글자로 박으므로 바꾸면 Metro를 다시 띄운다. 앱은 같은 출처가 없어 API가 돌려주는 상대 주소(`/api/tracks/1/cover?v=`)를 `absoluteUrl`(`src/lib/url.ts`)로 바꿔 쓴다. 절대 http(s) 주소는 그대로 두고, `//`로 시작하는 주소와 다른 스킴은 버린다. iOS 시뮬레이터는 Mac의 localhost에 닿지만 실기기는 Mac의 LAN 주소, 안드로이드 에뮬레이터는 `10.0.2.2`가 필요하다.
+- **디자인 토큰**: 원본은 웹의 `web/src/styles/tokens.css` 하나다. `npm run gen:tokens`(`scripts/gen-tokens.mjs`)가 `src/theme/tokens.generated.ts`를 만들고, `gen:tokens:check`가 어긋나면 실패한다(CI). 1rem은 16dp, `rgb()`는 `rgba()`, `9 / 16`은 숫자, 테두리 축약형은 `{width, style, color}`, `var()`는 풀어서 넣는다. `[data-kind]`의 강조색과 `prefers-reduced-motion`의 값도 따로 옮긴다. 옮기는 방법을 정하지 않은 블록(새 `@media` 등)이 생기면 생성이 실패한다.
+- **앱에서 그대로 쓸 수 없는 값**: `clamp()`(`--text-md`, `--text-lg`, `--text-xl`, `--cover-lg`)는 최소, 식, 최대로 나눠 두고 앱이 창 너비로 계산한다(vw = 창 너비의 1%). 나머지는 `appDefinedTokens`로 모이고 `src/theme/theme.ts`가 정한다. 새 값이 생기면 앱이 정할 때까지 typecheck가 실패한다.
+  - `--font-body`, `--font-display`: 웹 글꼴(Noto Sans KR, Bricolage Grotesque)을 앱에 넣지 않아 시스템 글꼴이다.
+  - `--gutter`(`max(..., env(safe-area-inset-*))`), `--safe-top`, `--safe-bottom`: `react-native-safe-area-context`의 값으로 계산한다.
+  - `color-scheme: dark`는 토큰이 아니라 `app.json`의 `userInterfaceStyle: dark`가 맡는다.
+- **스타일 규칙**: 화면과 컴포넌트는 `useTheme()`, `useStyles()`(`src/theme`)의 값만 쓴다. ESLint가 `src/app`, `src/components`에서 색 글자(`#hex`, `rgb()`), 크기 속성의 0이 아닌 숫자, `tokens.generated` 직접 import를 막는다(테스트 파일 제외).
+- **화면 크기**: 기종이 아니라 창 너비와 안전 영역으로 배치한다. 본문 폭은 `min(너비 - 좌우 여백 * 2, --content-max)`이고 가운데에 둔다. 좌우 여백은 16과 좌우 안전 영역 중 큰 값(가로 화면의 노치)이다. 포스터 열 수(`posterColumns`)는 웹 `auto-fill`과 같은 식이라 360~511은 2열, 512부터 3열이다(테스트가 고정한다). 파형은 실제 너비에 들어가는 만큼 막대를 묶는다(웹과 같은 `resample`). 누르는 곳은 최소 44(`--tap-min`)다. 화면 방향은 고정하지 않는다.
+- **트랙 목록**(`/`): `GET /api/tracks?size=20` 첫 쪽. 커버, 제목, 올린 사람과 재생 수, 파형, 길이(웹 `TrackRow`와 같은 배치). 불러오는 중, 비어 있음, 실패(다시 시도 버튼), 당겨서 새로고침이 있다. 더 보기, 상세, 재생, 클립 탭은 다음 단계다.
+- **테스트**: jest-expo와 `@testing-library/react-native` 14(`render`와 `fireEvent`가 비동기다). 목록 화면은 전역 `fetch`를 바꿔 실제 `openapi-fetch` 호출을 거쳐 시험한다. 토큰 생성기는 실제로 실행해 결과 파일을 본다.
+- **CI**: `mobile` 작업이 `npm ci`, lint, typecheck, test, `gen:api:check`, `gen:tokens:check`, `expo export`(번들 생성)를 돌린다.
+- **확인**: iOS 시뮬레이터(iPhone 16e, iPhone 16 Pro Max, iOS 18.4)에서 Expo Go 58.0.9로 실제 백엔드 목록을 띄워 확인했다. 안드로이드는 에뮬레이터가 없어 번들 생성까지만 확인했다.
+- 알려진 한계: 웹의 커버 그라데이션 대신 강조색을 흐리게 깐 면이다(그라데이션 패키지 없음). `formatDuration`, `formatCount`, `resample`은 웹과 같은 코드를 앱에 따로 둔다. 실기기와 개발 빌드(http 허용 등 iOS ATS 설정)는 아직 해 보지 않았다. React Native 0.88은 Node 22.13 이상, 24.3 이상, 26 이상을 요구한다(25는 경고).
+
+### 환경변수(앱)
+| 이름 | 기본값 | 설명 |
+| --- | --- | --- |
+| `EXPO_PUBLIC_API_ORIGIN` | `http://localhost:8080` | 앱이 부르는 백엔드 출처. 번들에 박히므로 비밀값을 두지 않는다. `http(s)://호스트[:포트]`가 아니면 앱이 시작하자마자 실패한다 |
+
 ## 화면 구조
 트랙/클립 탭으로 나눈다(A안). 음원은 청록 파형, 영상은 코랄 세로 포스터로 구분한다.
 
@@ -331,6 +354,7 @@ Next.js(App Router), TypeScript strict, `any` 금지(ESLint). 패키지는 정�
 - 트랙과 클립 테이블 분리.
 - 영상은 서버에서 H.264 mp4로 변환한다. 처음에는 서버 변환 없이 클라이언트가 썸네일을 뽑는 안이었으나, 아이폰 HEVC가 브라우저에서 재생되지 않을 수 있고 원본이 커서 뒤집었다.
 - 웹 타입은 `docs/openapi.json`에서 생성하고 `gen:api:check`로 일치를 지킨다. 스타일은 CSS 변수(디자인 토큰)로만 정한다.
+- 앱의 API 타입도 같은 `docs/openapi.json`에서 따로 생성한다. 앱의 디자인 토큰은 웹 `tokens.css`에서 생성하고 `gen:tokens:check`로 일치를 지킨다(원본은 CSS 하나).
 - 프로필 사진과 트랙 커버는 서버가 JPEG로 다시 만든다(형식 검증, EXIF 제거). 사진은 정사각 256px, 커버는 긴 변 1024px 이하. 응답에는 저장소 키 대신 URL을 낸다.
 - 클립의 길이와 썸네일도 서버가 정한다(트랙의 길이와 파형과 같은 이유).
 - 세로 영상을 강제하지 않는다. 방향은 화면이 처리한다.

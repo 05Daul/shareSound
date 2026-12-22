@@ -67,3 +67,29 @@ jobs:
       # docs/openapi.json과 생성된 타입이 어긋나면 실패한다.
       - run: npm run gen:api:check
       - run: npm run build
+
+  mobile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      # docs/openapi.json과 생성된 타입이 어긋나면 실패한다.
+      - run: npm run gen:api:check
+      # web/src/styles/tokens.css와 앱 토큰(src/theme/tokens.generated.ts)이 어긋나면 실패한다.
+      - run: npm run gen:tokens:check
+      # 번들이 만들어지는지 확인한다(네이티브 빌드는 하지 않는다).
+      - run: npm run export
+        env:
+          EXPO_NO_TELEMETRY: "1"
