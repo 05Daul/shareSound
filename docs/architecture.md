@@ -40,7 +40,7 @@ track/     Track, TrackService, TrackController, UploadFormat, UploadFiles(업�
   processing/  AudioProcessor, FfmpegAudioProcessor, TrackProcessor, WaveformBuilder
 clip/      Clip, ClipService, ClipController
   processing/  VideoProcessor, FfmpegVideoProcessor, ClipProcessor
-media/     ToolRunner(ffmpeg 실행), ImageProcessor(프로필 사진), ProcessingProperties, InvalidMediaException, MediaToolException
+media/     ToolRunner(ffmpeg 실행), ImageProcessor(프로필 사진), ProcessingQueue와 ProcessingJobs(처리 큐의 공통 흐름), ProcessingProperties, InvalidMediaException, MediaToolException
 worker/    ProcessingWorker(트랙과 클립 처리 큐를 주기적으로 돌린다. 재생 수 기록 정리도 맡는다)
 playcount/ PlayCounter(셀지 판정), PlayViewers(보는 사람과 익명 쿠키)
 storage/   FileStorage (인터페이스), LocalFileStorage, 나중에 S3FileStorage
@@ -249,6 +249,11 @@ Next.js(App Router), TypeScript strict, `any` 금지(ESLint). 패키지는 정�
 - **큐는 DB다.** `status`, `attempts`, `processing_started_at`, `failure_reason` 컬럼(`V3`). 워커는 `PROCESSING` 행을 최대 2개씩 집는다.
 - **선점은 조건부 UPDATE 한 번이다.** 아직 `PROCESSING`이고 선점 시각이 비었거나 30분보다 오래된 행만 잡힌다. 서버가 여러 대여도 같은 행을 둘이 잡지 못한다. 서버가 죽으면 30분 뒤 다시 집힌다.
 - **재실행해도 결과가 같다.** 변환 결과 키는 `tracks/audio/derived/{id}.m4a`로 고정이고 덮어쓴다. 완료, 실패, 해제는 모두 `status = PROCESSING`일 때만 갱신한다.
+- **트랙과 클립은 줄이 따로다**(`ProcessingWorker.Lane`). 주기 작업은 빈 자리만큼 맡기고 바로 끝난다. 끝나기를 기다리던 때는 6초짜리 클립 변환이 새 트랙을 5.9초 막았다. 가상 스레드에서는 `fixedDelay` 작업이 스케줄러 스레드 하나를 나눠 쓰므로 주기 작업 안에서 오래 기다리지 않는다.
+- **종료할 때 돌려놓는다.** 돌던 ffmpeg를 끊고, 잡은 행의 선점과 시도 횟수를 되돌린다. 다시 켜지면 바로 이어서 처리한다. 강제 종료(`kill -9`, 전원)면 30분 뒤 다시 집힌다.
+- **처리할 때마다 서버가 죽는 파일**은 시도 횟수를 다 쓰면 `FAILED`로 둔다(`failExhausted`).
+- **실패 사유는 정해진 문구만 보인다.** 도구의 오류 원문에는 서버 경로가 있어 로그에만 남긴다.
+- **공통 흐름은 한 곳이다.** 선점, 재시도, 종료 처리는 `media/ProcessingJobs`와 `ProcessingQueue`가 맡고, `TrackProcessor`와 `ClipProcessor`는 변환만 한다.
 - **재시도는 3회까지다.** 실패하면 선점을 풀어 다음 주기에 다시 집고, 3회째도 실패하면 `FAILED`로 두며 원본은 보존한다. 재시도 버튼은 없다. 사용자는 삭제 후 다시 올린다.
 - **처리 중에 삭제되면** 완료 갱신이 0행이라 방금 만든 결과 파일을 지우고 끝낸다.
 - **wav만 다시 인코딩한다.** AAC-LC, 스테레오 256kbps(모노는 128kbps), 48kHz 초과는 48kHz로 낮춘다. `+faststart`로 Range 재생이 바로 시작되게 한다.
@@ -256,7 +261,7 @@ Next.js(App Router), TypeScript strict, `any` 금지(ESLint). 패키지는 정�
 - **파형**은 8kHz 모노로 디코딩해 10ms 블록의 최대 진폭을 모으고, 100개 구간으로 묶어 가장 큰 값이 100이 되게 맞춘다.
 - **ffmpeg 보안.** 쉘 없이 인자 배열로 실행하고, 입력 형식을 확인된 값으로 고정하며(`-f wav` 등), 파일 외 프로토콜을 막고(`-protocol_whitelist file`), 실행 시간을 10분으로 제한한다. 파일 안에 심은 재생목록이나 URL을 따라가지 않게 하려는 것이다. 운영에서는 비루트 사용자와 자원 제한이 있는 컨테이너에서 돌린다.
 - **환경.** `ffmpeg`와 `ffprobe`가 PATH에 있어야 한다(`sharesound.processing.ffmpeg-path`, `ffprobe-path`로 바꿀 수 있다). 없으면 업로드가 503이다. 배포 이미지에 넣어야 한다.
-- **설정**: `sharesound.processing.enabled`(워커 켜기, 기본 켬), `max-attempts`, `stale-after`, `concurrency`, `tool-timeout`.
+- **설정**: `sharesound.processing.enabled`(워커 켜기, 기본 켬), `max-attempts`, `stale-after`, `concurrency`, `tool-timeout`, `ffmpeg-threads`(영상 변환의 스레드 수, 기본은 코어의 절반. 나머지는 API가 쓴다. CPU 상한은 아니다. 1로 둬도 약 1.6코어를 썼다. 정확한 상한은 컨테이너 자원 제한으로 건다).
 
 ### 측정값
 `scripts/compare-audio.sh <wav>`로 같은 비교를 다시 할 수 있다. 아래는 4분짜리 합성 스테레오 신호(40.4MB wav)로 잰 값이다. 합성 신호는 실제 음악보다 압축이 잘 되므로 실제 곡에서는 압축비가 더 낮게 나올 수 있다. 음질은 도구로 증명할 수 없어 사람이 직접 들어 보고 정해야 한다.

@@ -3,6 +3,7 @@ package com.sharesound.clip;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.sharesound.clip.processing.ClipProcessor;
+import com.sharesound.media.ProcessingJobs;
 import com.sharesound.storage.FileStorage;
 import com.sharesound.track.TrackStatus;
 import com.sharesound.user.User;
@@ -74,7 +75,7 @@ class ClipProcessingTest {
         Clip afterFail = reload(c);
         assertThat(afterFail.getStatus()).isEqualTo(TrackStatus.PROCESSING);
         assertThat(afterFail.getAttempts()).isEqualTo(1);
-        assertThat(afterFail.getFailureReason()).contains("가짜 변환 실패");
+        assertThat(afterFail.getFailureReason()).isEqualTo(ProcessingJobs.FAILED);
 
         processor.process(c.getId());
         Clip done = reload(c);
@@ -118,8 +119,8 @@ class ClipProcessingTest {
     void 같은_클립은_한_번만_선점된다() throws Exception {
         Clip c = newClip();
         Instant now = Instant.now();
-        assertThat(clips.claim(c.getId(), now, now.minusSeconds(1800))).isEqualTo(1);
-        assertThat(clips.claim(c.getId(), now, now.minusSeconds(1800))).isZero();
+        assertThat(clips.claim(c.getId(), now, now.minusSeconds(1800), 3)).isEqualTo(1);
+        assertThat(clips.claim(c.getId(), now, now.minusSeconds(1800), 3)).isZero();
     }
 
     @Test

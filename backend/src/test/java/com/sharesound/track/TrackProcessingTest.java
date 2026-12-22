@@ -2,6 +2,7 @@ package com.sharesound.track;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.sharesound.media.ProcessingJobs;
 import com.sharesound.storage.FileStorage;
 import com.sharesound.worker.ProcessingWorker;
 import com.sharesound.track.processing.TrackProcessor;
@@ -57,7 +58,7 @@ class TrackProcessingTest {
         Track afterFail = reload(t);
         assertThat(afterFail.getStatus()).isEqualTo(TrackStatus.PROCESSING);
         assertThat(afterFail.getAttempts()).isEqualTo(1);
-        assertThat(afterFail.getFailureReason()).contains("가짜 변환 실패");
+        assertThat(afterFail.getFailureReason()).isEqualTo(ProcessingJobs.FAILED);
 
         processor.process(t.getId());
         Track done = reload(t);
@@ -100,8 +101,8 @@ class TrackProcessingTest {
     void 같은_트랙은_한_번만_선점된다() throws Exception {
         Track t = newTrack("mp3");
         Instant now = Instant.now();
-        assertThat(tracks.claim(t.getId(), now, now.minusSeconds(1800))).isEqualTo(1);
-        assertThat(tracks.claim(t.getId(), now, now.minusSeconds(1800))).isZero();
+        assertThat(tracks.claim(t.getId(), now, now.minusSeconds(1800), 3)).isEqualTo(1);
+        assertThat(tracks.claim(t.getId(), now, now.minusSeconds(1800), 3)).isZero();
     }
 
     @Test

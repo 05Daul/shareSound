@@ -7,7 +7,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties("sharesound.processing")
 public record ProcessingProperties(
         Boolean enabled, Integer maxAttempts, Duration staleAfter, Integer concurrency, Integer clipConcurrency,
-        String ffmpegPath, String ffprobePath, Duration toolTimeout) {
+        String ffmpegPath, String ffprobePath, Duration toolTimeout, Integer ffmpegThreads) {
 
     public ProcessingProperties {
         if (enabled == null) enabled = true;
@@ -17,6 +17,8 @@ public record ProcessingProperties(
         if (clipConcurrency == null) clipConcurrency = 1;
         if (ffmpegPath == null) ffmpegPath = "ffmpeg";
         if (ffprobePath == null) ffprobePath = "ffprobe";
+        // 변환이 모든 코어를 쓰면 같은 서버의 API가 느려진다. 절반은 남긴다.
+        if (ffmpegThreads == null) ffmpegThreads = Math.max(1, Runtime.getRuntime().availableProcessors() / 2);
         if (toolTimeout == null) toolTimeout = Duration.ofMinutes(10);
     }
 }
