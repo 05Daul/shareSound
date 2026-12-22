@@ -1,6 +1,7 @@
 package com.sharesound.auth;
 
 import com.sharesound.auth.AuthDtos.AuthResponse;
+import com.sharesound.common.ApiException;
 import com.sharesound.user.UserDtos.UserResponse;
 import com.sharesound.security.JwtProperties;
 import com.sharesound.security.JwtService;
@@ -46,7 +47,7 @@ public class AuthService {
     public AuthResponse loginWithSocial(String provider, String token) {
         SocialVerifier verifier = verifiers.get(provider);
         if (verifier == null) {
-            throw new IllegalArgumentException("지원하지 않는 로그인 방식입니다: " + provider);
+            throw ApiException.badRequest("지원하지 않는 로그인 방식입니다.");
         }
         SocialProfile profile = verifier.verify(token);
         return login(provider, profile);
