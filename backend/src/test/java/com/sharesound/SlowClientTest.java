@@ -22,14 +22,13 @@ import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.config.YamlPropertiesFactoryBean;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.core.io.FileSystemResource;
 
 /**
  * 받기를 멈춘 재생기가 요청 처리 스레드를 붙잡아도 다른 API가 응답하는지 실제 Tomcat 포트로 확인한다.
  * 운영체제 스레드 3개로 제한한 서버에 멈춘 연결 6개를 붙인다. 가상 스레드를 끄면 목록 요청이 시간 안에 오지 않는다.
+ * 가상 스레드 설정은 운영 application.yml의 값 그대로다(테스트 설정이 가리지 않는다).
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "server.tomcat.threads.max=3")
 class SlowClientTest {
@@ -40,13 +39,6 @@ class SlowClientTest {
     @Autowired TrackRepository tracks;
     @Autowired UserRepository users;
     @Autowired FileStorage storage;
-
-    @Test
-    void 운영_설정에서_가상_스레드가_켜져_있다() {
-        var yaml = new YamlPropertiesFactoryBean();
-        yaml.setResources(new FileSystemResource("src/main/resources/application.yml"));
-        assertThat(yaml.getObject()).containsEntry("spring.threads.virtual.enabled", true);
-    }
 
     @Test
     void 받기를_멈춘_재생기가_많아도_다른_요청은_응답한다() throws Exception {
@@ -81,7 +73,7 @@ class SlowClientTest {
             assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(2));
         } finally {
             for (Socket s : stalled) s.close();
-            // 인메모리 DB를 다른 테스트 클래스와 같이 쓰므로 큰 파일을 남기지 않는다(id 1을 부르는 검사가 통째로 읽는다).
+            // DB를 다른 테스트 클래스와 같이 쓰므로 큰 파일을 남기지 않는다(id 1을 부르는 검사가 통째로 읽는다).
             tracks.deleteById(track.getId());
             storage.delete(key);
         }
