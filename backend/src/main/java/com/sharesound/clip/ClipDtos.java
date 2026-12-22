@@ -1,6 +1,7 @@
 package com.sharesound.clip;
 
 import com.sharesound.common.MediaDelivery;
+import com.sharesound.track.Track;
 import com.sharesound.track.TrackStatus;
 import com.sharesound.user.UserDtos.UserResponse;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -16,7 +17,7 @@ public final class ClipDtos {
 
     /**
      * videoUrl과 thumbnailUrl은 READY일 때만 있고 파일이 바뀌면 바뀌는 v가 붙는다(MediaDelivery). failureReason은 소유자 목록에서만 채운다.
-     * trackId는 부른 곡이며 비어 있을 수 있다.
+     * trackId는 부른 곡이며 비어 있을 수 있다. 곡이 지워졌으면 DB의 연결은 남기고 응답에서만 비운다(되살리면 돌아온다).
      */
     public record ClipResponse(
             long id, @Schema(nullable = true) String caption, int durationSec, long views, @NotNull Instant createdAt,
@@ -28,11 +29,16 @@ public final class ClipDtos {
             boolean ready = c.getStatus() == TrackStatus.READY;
             return new ClipResponse(
                     c.getId(), c.getCaption(), c.getDurationSec(), c.getViews(), c.getCreatedAt(),
-                    UserResponse.from(c.getUser()), c.getTrack() == null ? null : c.getTrack().getId(), c.getStatus(),
+                    UserResponse.from(c.getUser()), trackIdOf(c), c.getStatus(),
                     ready ? MediaDelivery.versioned("/api/clips/" + c.getId() + "/video", c.getVideoKey(), c.getCreatedAt()) : null,
                     ready && c.getThumbKey() != null
                             ? MediaDelivery.versioned("/api/clips/" + c.getId() + "/thumbnail", c.getThumbKey(), c.getCreatedAt()) : null,
                     forOwner ? c.getFailureReason() : null);
+        }
+
+        private static Long trackIdOf(Clip c) {
+            Track track = c.getTrack();
+            return track == null || track.getDeletedAt() != null ? null : track.getId();
         }
     }
 }

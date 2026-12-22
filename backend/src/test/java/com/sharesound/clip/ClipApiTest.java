@@ -309,7 +309,7 @@ class ClipApiTest {
 
     // ---- 삭제 ----
     @Test
-    void 남의_클립은_지울_수_없고_내_클립은_파일까지_지워진다() throws Exception {
+    void 남의_클립은_지울_수_없고_내_클립은_보이지_않게_되지만_파일은_남는다() throws Exception {
         String owner = login("del1");
         String other = login("del2");
         String id = uploadReady(owner, null);
@@ -323,8 +323,8 @@ class ClipApiTest {
 
         mvc.perform(delete("/api/clips/" + id).header("Authorization", "Bearer " + owner)).andExpect(status().isNoContent());
         mvc.perform(get("/api/clips/" + id)).andExpect(status().isNotFound());
-        assertThat(storage.load(videoKey).exists()).isFalse();
-        assertThat(storage.load(thumbKey).exists()).isFalse();
+        assertThat(storage.load(videoKey).exists()).isTrue();
+        assertThat(storage.load(thumbKey).exists()).isTrue();
     }
 
     @Test
@@ -333,7 +333,8 @@ class ClipApiTest {
         String id = uploadOk(owner, null);
         String key = clips.findById(Long.valueOf(id)).orElseThrow().getVideoKey();
         mvc.perform(delete("/api/clips/" + id).header("Authorization", "Bearer " + owner)).andExpect(status().isNoContent());
-        assertThat(storage.load(key).exists()).isFalse();
+        assertThat(storage.load(key).exists()).isTrue();
+        assertThat(clips.findById(Long.valueOf(id))).isEmpty();
     }
 
     @Test

@@ -27,6 +27,11 @@ public class ApiException extends RuntimeException {
         return new ApiException(HttpStatus.BAD_REQUEST, message);
     }
 
+    /** 토큰은 유효했지만 그 사이에 계정이 지워졌다. 지운 사용자의 토큰은 보통 JWT 검사(LiveUserValidator)에서 먼저 401이 된다. */
+    public static ApiException accountGone() {
+        return new ApiException(HttpStatus.UNAUTHORIZED, "로그인이 필요합니다.");
+    }
+
     public static ApiException tooLarge(String message) {
         return new ApiException(HttpStatus.CONTENT_TOO_LARGE, message);
     }

@@ -57,6 +57,10 @@ public class Clip {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
+    /** 지운 시각. 비어 있으면 살아 있다. 행과 파일은 남지만 어느 API에도 나오지 않는다. */
+    @Column(name = "deleted_at")
+    private Instant deletedAt;
+
     protected Clip() {}
 
     /** 새 클립은 PROCESSING으로 시작한다. 썸네일과 변환본은 워커가 채운다. */
@@ -83,4 +87,5 @@ public class Clip {
     public int getAttempts() { return attempts; }
     public String getFailureReason() { return failureReason; }
     public Instant getCreatedAt() { return createdAt; }
+    public Instant getDeletedAt() { return deletedAt; }
 }

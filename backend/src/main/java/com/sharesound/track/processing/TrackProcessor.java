@@ -19,6 +19,7 @@ import org.springframework.stereotype.Service;
  * 트랙 하나를 처리한다. wav는 m4a로 바꾸고, m4a는 재생 정보(moov)를 앞으로 옮기고(다시 인코딩하지 않음),
  * 모든 트랙의 파형을 만든 뒤 READY로 바꾼다. mp3는 그대로 둔다.
  * 모든 DB 갱신이 조건부라 같은 트랙을 다시 처리하거나 동시에 처리해도 결과가 같다.
+ * 지운 트랙은 새로 선점하지 않는다. 선점한 뒤에 지워지면 끝까지 처리한다(소프트 딜리트라 행이 남고, 되살리면 READY다).
  */
 @Service
 public class TrackProcessor {
@@ -52,8 +53,8 @@ public class TrackProcessor {
     }
 
     private void convert(Long id, String derivedKey, Path dir) throws IOException {
-        Track track = tracks.findById(id).orElse(null);
-        if (track == null) return; // 잡은 직후에 삭제됐다
+        Track track = tracks.findAnyById(id).orElse(null);
+        if (track == null) return; // 행이 없다(삭제는 소프트 딜리트라 보통은 없는 일이다)
         String sourceKey = track.getAudioKey();
         UploadFormat format = UploadFormat.fromKey(sourceKey)
                 .orElseThrow(() -> new IllegalStateException("알 수 없는 저장 형식입니다: " + sourceKey));
@@ -75,10 +76,9 @@ public class TrackProcessor {
         }
         List<Integer> waveform = audio.waveform(in, format);
 
-        if (tracks.complete(id, finalKey, TrackDtos.formatWaveform(waveform)) == 0) {
-            if (!tracks.existsById(id)) deleteQuietly(derivedKey); // 처리하는 사이에 트랙이 삭제됐다
-            return;
-        }
+        // 0이면 다른 워커가 먼저 끝냈다. 결과 키가 같아 그 행이 이 파일을 가리키므로 지우지 않는다.
+        // 행은 지워지지 않으므로(소프트 딜리트) 예전의 "행이 없으면 결과를 지운다"는 더 필요 없다.
+        if (tracks.complete(id, finalKey, TrackDtos.formatWaveform(waveform)) == 0) return;
         if (!finalKey.equals(sourceKey)) deleteQuietly(sourceKey);
     }
 

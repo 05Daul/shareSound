@@ -5,6 +5,8 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.when;
 
 import com.sharesound.track.TrackService;
+import com.sharesound.user.User;
+import com.sharesound.user.UserRepository;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -19,6 +21,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -31,6 +34,13 @@ class ErrorContractTest {
     @LocalServerPort int port;
     @Autowired com.sharesound.security.JwtService jwt;
     @MockitoBean TrackService tracks;
+    @Autowired UserRepository users;
+    @Autowired JdbcClient jdbc;
+
+    /** 토큰의 사용자는 살아 있어야 한다(LiveUserValidator). 없는 id의 토큰은 그 자체로 401이다. */
+    private String liveToken() {
+        return jwt.issueAccessToken(users.save(new User("error-contract")).getId());
+    }
 
     private final HttpClient client = HttpClient.newHttpClient();
 
@@ -64,7 +74,7 @@ class ErrorContractTest {
     @MethodSource("badRequests")
     void 요청_오류의_본문은_message_하나다(String method, String path, String contentType, String body, int status) throws Exception {
         HttpResponse<String> response = send(method, path, body,
-                "Authorization", "Bearer " + jwt.issueAccessToken(1L), "Content-Type", contentType);
+                "Authorization", "Bearer " + liveToken(), "Content-Type", contentType);
         assertThat(response.statusCode()).isEqualTo(status);
         assertThat(messageOf(response)).isNotBlank();
     }
@@ -94,8 +104,22 @@ class ErrorContractTest {
     }
 
     @Test
+    void 지운_사용자나_없는_사용자의_토큰은_401이고_본문과_WWW_Authenticate가_있다() throws Exception {
+        User gone = users.save(new User("error-contract-gone"));
+        jdbc.sql("update users set deleted_at = current_timestamp where id = :id").param("id", gone.getId()).update();
+        for (String token : new String[] {jwt.issueAccessToken(gone.getId()), jwt.issueAccessToken(Long.MAX_VALUE)}) {
+            for (String[] request : new String[][] {{"GET", "/api/me"}, {"DELETE", "/api/me"}, {"GET", "/api/tracks"}}) {
+                HttpResponse<String> response = send(request[0], request[1], null, "Authorization", "Bearer " + token);
+                assertThat(response.statusCode()).as(request[0] + " " + request[1]).isEqualTo(401);
+                assertThat(messageOf(response)).isNotBlank();
+                assertThat(response.headers().firstValue("WWW-Authenticate").orElse("")).contains("invalid_token");
+            }
+        }
+    }
+
+    @Test
     void 허용하지_않은_메서드의_응답은_Allow_헤더를_지킨다() throws Exception {
-        HttpResponse<String> response = send("PUT", "/api/me", "{}", "Authorization", "Bearer " + jwt.issueAccessToken(1L));
+        HttpResponse<String> response = send("PUT", "/api/me", "{}", "Authorization", "Bearer " + liveToken());
         assertThat(response.headers().firstValue("Allow").orElse("")).contains("PATCH");
     }
 }

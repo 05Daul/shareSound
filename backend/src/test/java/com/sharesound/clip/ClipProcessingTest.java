@@ -133,15 +133,30 @@ class ClipProcessingTest {
     }
 
     @Test
-    void 변환하는_사이에_삭제되면_결과_파일을_지운다() throws Exception {
+    void 변환하는_사이에_지워지면_끝까지_처리하고_결과_파일을_남긴다() throws Exception {
         Clip c = newClip();
-        fake.onTranscode = () -> clips.deleteById(c.getId());
+        fake.onTranscode = () -> jdbc.update("update clips set deleted_at = current_timestamp where id = ?", c.getId());
 
         processor.process(c.getId());
 
-        assertThat(clips.findById(c.getId())).isEmpty();
-        assertThat(storage.load("clips/video/derived/" + c.getId() + ".mp4").exists()).isFalse();
-        assertThat(storage.load("clips/thumb/" + c.getId() + ".jpg").exists()).isFalse();
+        assertThat(clips.findById(c.getId())).as("지운 클립은 보이지 않는다").isEmpty();
+        Clip done = clips.findAnyById(c.getId()).orElseThrow();
+        assertThat(done.getStatus()).isEqualTo(TrackStatus.READY);
+        assertThat(done.getDeletedAt()).isNotNull();
+        assertThat(storage.load(done.getVideoKey()).exists()).isTrue();
+        assertThat(storage.load(done.getThumbKey()).exists()).isTrue();
+    }
+
+    @Test
+    void 지운_클립은_워커가_집지_않는다() throws Exception {
+        jdbc.update("update clips set status = 'FAILED' where status = 'PROCESSING'");
+        Clip c = newClip();
+        jdbc.update("update clips set deleted_at = current_timestamp where id = ?", c.getId());
+
+        assertThat(worker.runClipsOnce()).isZero();
+        assertThat(storage.load(c.getVideoKey()).exists()).isTrue();
+        jdbc.update("update clips set deleted_at = null where id = ?", c.getId());
+        assertThat(worker.runClipsOnce()).as("되살리면 다시 집는다").isEqualTo(1);
     }
 
     @Test

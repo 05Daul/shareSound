@@ -407,6 +407,31 @@
       }
     },
     "/api/me" : {
+      "delete" : {
+        "operationId" : "accountDelete",
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          },
+          "401" : {
+            "description" : "로그인이 필요합니다."
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "오류. 본문은 {\"message\": \"...\"}"
+          }
+        },
+        "security" : [ {
+          "bearer" : [ ]
+        } ],
+        "tags" : [ "account-controller" ]
+      },
       "get" : {
         "operationId" : "userMe",
         "responses" : {

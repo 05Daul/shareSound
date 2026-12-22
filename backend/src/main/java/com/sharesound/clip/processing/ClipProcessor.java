@@ -16,6 +16,7 @@ import org.springframework.stereotype.Service;
 /**
  * 클립 하나를 처리한다. 영상을 H.264 mp4로 바꾸고 썸네일을 만든 뒤 READY로 바꾼다.
  * TrackProcessor와 같은 규칙이다. 모든 DB 갱신이 조건부라 다시 처리하거나 동시에 처리해도 결과가 같다.
+ * 지운 클립은 새로 선점하지 않고, 선점한 뒤에 지워지면 끝까지 처리한다.
  */
 @Service
 public class ClipProcessor {
@@ -51,8 +52,8 @@ public class ClipProcessor {
     }
 
     private void convert(Long id, String videoKey, String thumbKey, Path dir) throws IOException {
-        Clip clip = clips.findById(id).orElse(null);
-        if (clip == null) return; // 잡은 직후에 삭제됐다
+        Clip clip = clips.findAnyById(id).orElse(null);
+        if (clip == null) return; // 행이 없다(삭제는 소프트 딜리트라 보통은 없는 일이다)
         String sourceKey = clip.getVideoKey();
         UploadFormat format = UploadFormat.fromKey(sourceKey)
                 .orElseThrow(() -> new IllegalStateException("알 수 없는 저장 형식입니다: " + sourceKey));
@@ -74,13 +75,8 @@ public class ClipProcessor {
             storage.put(thumbKey, picture);
         }
 
-        if (clips.complete(id, videoKey, thumbKey) == 0) {
-            if (!clips.existsById(id)) { // 처리하는 사이에 클립이 삭제됐다
-                deleteQuietly(videoKey);
-                deleteQuietly(thumbKey);
-            }
-            return;
-        }
+        // 0이면 다른 워커가 먼저 끝냈다. 결과 키가 같아 그 행이 이 파일을 가리키므로 지우지 않는다.
+        if (clips.complete(id, videoKey, thumbKey) == 0) return;
         deleteQuietly(sourceKey);
     }
 

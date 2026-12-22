@@ -75,9 +75,13 @@ public class AuthService {
         }
     }
 
+    /**
+     * 살아 있는 연결이 있으면 그 사용자로, 없으면 새 사용자로 로그인한다. 지운 계정은 되살리지 않는다(연결이 끊겨 있다).
+     * 사용자 행을 잠가 계정 삭제와 줄을 세운다. 기다리는 사이에 계정이 지워졌으면 새 계정을 만든다.
+     */
     private AuthResponse findOrCreate(String provider, SocialProfile profile) {
-        User user = socialAccounts.findByProviderAndProviderUserId(provider, profile.providerUserId())
-                .map(SocialAccount::getUser)
+        User user = socialAccounts.findByProviderAndProviderUserIdAndActiveTrue(provider, profile.providerUserId())
+                .flatMap(account -> users.lockLiveById(account.getUser().getId()))
                 .orElseGet(() -> {
                     User created = users.save(new User(displayName(profile.name()), profile.email()));
                     socialAccounts.saveAndFlush(new SocialAccount(created, provider, profile.providerUserId()));
@@ -103,12 +107,13 @@ public class AuthService {
      * 두 사람이 나눠 가졌다면 밀려난 쪽이 다음에 갱신할 때 유예가 지나 있으므로 도난으로 드러난다.
      * 유예가 지났으면 도난으로 보고 묶음을 폐기한다. 다른 기기의 로그인은 그대로 둔다.
      *
-     * <p>사용자 행을 잠가 같은 사용자의 갱신과 로그아웃을 한 줄로 세운다. 토큰은 잠근 뒤에 읽어야 최신이다.
+     * <p>사용자 행을 잠가 같은 사용자의 갱신, 로그아웃, 계정 삭제를 한 줄로 세운다. 토큰은 잠근 뒤에 읽어야 최신이다.
+     * 지운 계정이면 잠글 행이 없어 거절한다.
      */
     @Transactional(noRollbackFor = AuthException.class)
     public AuthResponse refresh(String rawToken) {
         String hash = hash(rawToken);
-        User user = refreshTokens.findUserIdByTokenHash(hash).flatMap(users::lockById).orElseThrow(AuthService::invalid);
+        User user = refreshTokens.findUserIdByTokenHash(hash).flatMap(users::lockLiveById).orElseThrow(AuthService::invalid);
         RefreshToken token = refreshTokens.findByTokenHash(hash).orElseThrow(AuthService::invalid);
         Instant now = clock.instant();
         if (token.isRevoked()) throw invalid();
@@ -125,7 +130,7 @@ public class AuthService {
     @Transactional
     public void logout(String rawToken) {
         String hash = hash(rawToken);
-        refreshTokens.findUserIdByTokenHash(hash).flatMap(users::lockById)
+        refreshTokens.findUserIdByTokenHash(hash).flatMap(users::lockLiveById)
                 .flatMap(user -> refreshTokens.findByTokenHash(hash))
                 .ifPresent(token -> refreshTokens.revokeFamily(token.getFamily()));
     }

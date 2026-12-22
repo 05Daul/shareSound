@@ -59,6 +59,7 @@ web, mobile은 아직 없다. 모듈을 만들 때 아래 명령어를 실제 �
 - 시각을 DB에 넣고 다시 비교하는 코드는 DB 정밀도(PostgreSQL 마이크로초)로 자른 값을 쓴다. Linux 시계는 나노초라 CI에서만 실패했다(macOS는 마이크로초).
 - 미디어 응답은 `MediaDelivery`로 보낸다(캐시, ETag, 버전 주소). 응답에 캐시 정보를 직접 붙이지 않으면 Spring Security가 `no-store`를 채워 매번 파일 전체를 다시 받았고, 운영체제 스레드에서는 받기를 멈춘 재생기가 요청 스레드를 모두 붙잡았다.
 - 사용자에게 보일 오류는 `ApiException`으로만 던진다. 다른 예외는 500이 되고 문구가 감춰진다. 오류 응답은 MockMvc가 아니라 실제 포트로 시험한다(`ErrorContractTest`. 서버 오류가 401로 나가던 것을 MockMvc가 놓친 이력).
+- 삭제는 소프트 딜리트다. 사용자, 트랙, 클립을 읽는 조회에는 `deleted_at is null` 조건을 적는다(전역 필터 없음). `SoftDeleteQueryTest`가 지키고, 새 GET 경로는 `DeletionTest`에 검사를 더한다.
 - 실수 이력이 생기면 이 항목에 한두 줄로 추가한다.
 
 ## 완료 기준

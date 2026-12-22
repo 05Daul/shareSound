@@ -20,14 +20,26 @@ mobile (Expo, TS) ─┘                        └─ 파일 저장소 (개발:
 ## 도메인
 트랙과 클립은 별도 모델이다. 재생 방식, 길이 제한, 처리 방식이 달라서 한 테이블에 `type`으로 합치지 않는다.
 
-- `users(id, name, email NULL, avatar_url, created_at)`
-- `social_accounts(id, user_id, provider, provider_user_id)`
+- `users(id, name, email NULL, avatar_url, created_at, deleted_at NULL)`
+- `social_accounts(id, user_id, provider, provider_user_id, active NULL)`
 - `refresh_tokens(id, user_id, family, token_hash, expires_at, used_at NULL, revoked)`
-- `tracks(id, user_id, title, audio_key, cover_key, duration_sec, waveform, plays, created_at)`
-- `clips(id, user_id, track_id NULL, caption, video_key, thumb_key NULL, duration_sec, views, status, attempts, processing_started_at, failure_reason, created_at)`
+- `tracks(id, user_id, title, audio_key, cover_key, duration_sec, waveform, plays, created_at, deleted_at NULL)`
+- `clips(id, user_id, track_id NULL, caption, video_key, thumb_key NULL, duration_sec, views, status, attempts, processing_started_at, failure_reason, created_at, deleted_at NULL)`
 
-`clips.track_id`는 비워 둘 수 있다(부른 곡을 고르지 않아도 올릴 수 있다). 곡을 지워도 그 곡을 부른 클립은 남고 연결만 끊긴다. `thumb_key`는 서버가 처리를 끝내야 생긴다.
+`clips.track_id`는 비워 둘 수 있다(부른 곡을 고르지 않아도 올릴 수 있다). 곡을 지워도 그 곡을 부른 클립은 남고, 응답의 `trackId`만 `null`이 된다(DB의 연결은 그대로라 되살리면 돌아온다). `thumb_key`는 서버가 처리를 끝내야 생긴다.
 파일은 URL이 아니라 저장소 키(`*_key`)로 저장한다. 저장소를 바꿔도 DB를 고치지 않기 위해서다.
+
+### 삭제(소프트 딜리트)
+트랙, 클립, 계정 삭제는 행도 파일도 지우지 않고 `deleted_at`(V7)만 적는다. 되살릴 수 있는 데이터를 남기려는 것이다. 되살리기 API와 화면, 보관 기간(30일) 뒤의 완전 삭제는 아직 없다(`roadmap.md`).
+
+- **지운 것은 모든 API에서 없는 것과 같다.** 목록, 상세, 음원·영상·커버·썸네일·사진(404), 재생·조회 수(404), 프로필과 개수, `/api/me/*`, 부른 곡 선택(400). 두 번째 `DELETE`는 404다.
+- **조회마다 조건을 적는다.** 전역 필터(`@SQLRestriction`)는 쓰지 않았다. 워커는 선점한 행을 지워진 뒤에도 끝까지 처리해야 하고, 클립의 `track`처럼 연관으로 읽는 곡은 지워졌어도 읽혀야 응답에서만 비울 수 있어서다. 대신 `findById`, `existsById`를 다시 선언해 지운 행을 거르고, 물려받은 다른 조회(`findAll`, `count`, `getReferenceById` 등)는 본 코드에서 쓰지 않는다. `SoftDeleteQueryTest`가 저장소의 모든 메서드에 조건이 있는지(없으면 이유가 적혀 있는지)와 본 코드의 기본 조회 사용을 검사하고, `DeletionTest`가 스펙의 모든 GET 경로에서 지운 항목이 보이지 않는지 실제 포트로 확인한다. 새 GET 경로를 만들면 그 테스트에 검사를 더해야 통과한다.
+- **트랙을 지워도** `clips.track_id`는 그대로 둔다. 곡으로 거르는 클립 목록(`trackId=`)은 곡도 살아 있어야 나온다.
+- **계정 삭제**(`DELETE /api/me`, `auth/AccountService`)는 한 트랜잭션에서 사용자 행을 잠그고, 사용자와 그 사용자의 살아 있는 트랙과 클립에 같은 시각을 적는다. 전에 따로 지운 것은 제 시각을 지켜 구분된다. 리프레시 토큰은 자격 증명이라 모두 폐기(`revoked`)하고, 소셜 연결은 `active`를 비운다.
+- **같은 소셜 계정으로 다시 로그인하면 새 계정을 만든다.** 옛 연결은 남기고 `active = NULL`이다. 유일 제약은 `(provider, provider_user_id, active)`이고 NULL끼리는 서로 다른 값이라(PostgreSQL, H2) 살아 있는 연결만 하나로 묶인다. H2가 부분 인덱스(`WHERE active`)를 받지 않아 이 방식을 골랐다.
+- **지운 사용자의 액세스 토큰은 읽기, 쓰기 모두 401이다**(`security/LiveUserValidator`). 토큰이 붙은 공개 GET도 401이다. 다른 잘못된 토큰과 같은 규칙이고, 웹은 401이면 갱신을 한 번 시도한 뒤 로그아웃 상태가 된다. 대가로 토큰이 붙은 요청마다 사용자 기본 키 조회가 한 번 는다. 이 조회가 DB에 닿지 못하면(연결 고갈, 장애) 401이 아니라 500이다. 401이면 웹이 로그아웃시키기 때문이다(`LiveUserDbFailureTest`가 실제 포트로 확인).
+- **동시 실행.** 업로드는 검사(ffprobe)가 끝난 뒤 사용자 행을 잠근 짧은 트랜잭션에서 행을 넣는다. 토큰 갱신, 로그인, 계정 삭제도 같은 행을 잠근다(`lockLiveById`). 앞선 업로드는 커밋된 뒤라 계정 삭제가 함께 지우고, 뒤의 업로드와 갱신은 지운 사용자를 보고 401로 끝난다(업로드는 방금 쓴 파일을 지운다). 그래서 지운 사용자에게 살아 있는 행이나 토큰이 새로 생기지 않는다.
+- **워커**는 지운 항목을 새로 선점하지 않는다. 선점한 뒤에 지워지면 끝까지 처리해 `READY`로 둔다(원본과 결과를 잃지 않고, 되살리면 바로 재생된다).
 
 ## 백엔드 패키지
 `com.sharesound` 아래에 기능별로 나눈다.
@@ -66,7 +78,7 @@ common/    예외 처리, PageResponse, Paging
 | GET | `/api/tracks/{id}/audio` | 공개 | 스트리밍. `Range` 요청 지원(206). `READY`가 아니면 409. 캐시 규칙은 "미디어 전송" |
 | GET | `/api/tracks/{id}/cover` | 공개 | 커버 이미지 |
 | POST | `/api/tracks/{id}/play` | 공개 | 재생 수 +1(중복 제거, "재생 수와 조회 수" 참고). 셌든 안 셌든 204. `READY`가 아니면 409 |
-| DELETE | `/api/tracks/{id}` | 소유자 | 삭제. 남의 트랙은 403 |
+| DELETE | `/api/tracks/{id}` | 소유자 | 삭제(소프트 딜리트). 204. 남의 트랙은 403, 이미 지웠으면 404. 처리 중, 실패도 지울 수 있다 |
 
 업로드 요청의 부분: `meta`(JSON `{title}`), `audio`(파일), `cover`(선택). 길이와 파형은 서버가 파일에서 구하므로 클라이언트가 보내지 않는다(보내도 무시).
 응답: `id, title, durationSec, waveform, plays, createdAt, user, status, audioUrl, coverUrl, failureReason`. `audioUrl`은 `READY`일 때만 있고(`?v=<버전>`이 붙는다), `waveform`은 `READY`가 되기 전에는 비어 있다. `failureReason`은 `/api/me/tracks`에서만 채운다. 저장소 키는 노출하지 않는다.
@@ -81,7 +93,7 @@ common/    예외 처리, PageResponse, Paging
 | GET | `/api/clips/{id}/video` | 공개 | 스트리밍. `Range` 지원(206). `READY`가 아니면 409. 캐시 규칙은 "미디어 전송" |
 | GET | `/api/clips/{id}/thumbnail` | 공개 | 썸네일(JPEG). 아직 없으면 404 |
 | POST | `/api/clips/{id}/view` | 공개 | 조회 수 +1(트랙 재생 수와 같은 규칙). 셌든 안 셌든 204. `READY`가 아니면 409 |
-| DELETE | `/api/clips/{id}` | 소유자 | 삭제. 남의 클립은 403 |
+| DELETE | `/api/clips/{id}` | 소유자 | 삭제(소프트 딜리트). 204. 남의 클립은 403, 이미 지웠으면 404 |
 
 업로드 요청의 부분: `video`(파일), `meta`(선택, JSON `{caption?, trackId?}`). 길이와 썸네일은 서버가 구한다.
 `trackId`는 부른 곡이며 완료된 트랙이어야 한다(아니면 400).
@@ -96,6 +108,7 @@ common/    예외 처리, PageResponse, Paging
 | PATCH | `/api/me` | 필요 | `{name}` 변경. 1~50자, 앞뒤 공백 제거, 중복 허용 |
 | PUT | `/api/me/avatar` | 필요 | multipart `avatar`(jpg, png, webp, 5MB). 사진 교체 |
 | DELETE | `/api/me/avatar` | 필요 | 사진 삭제. 204 |
+| DELETE | `/api/me` | 필요 | 계정 삭제(소프트 딜리트, 유예 기간 없음). 204. 이후 이 사용자의 토큰은 모두 401. "삭제(소프트 딜리트)" 참고 |
 
 - 사용자별 트랙과 클립 목록은 `GET /api/tracks?userId=`, `GET /api/clips?userId=`를 쓴다. 이메일은 어디에도 내보내지 않는다.
 - 다른 응답에 들어가는 작성자 정보는 `{id, name, avatarUrl}`이다. `avatarUrl`은 `/api/users/{id}/avatar?v=<버전>`이고 사진이 없으면 `null`이다. 사진이 바뀌면 `v`가 바뀐다.
@@ -114,7 +127,7 @@ common/    예외 처리, PageResponse, Paging
 | GET 
 | POST | `/api/auth/dev` | `{name}`으로 로그인. **dev 프로파일에서만 존재** |
 
-접근 규칙: `GET /api/tracks/**`, `GET /api/clips/**`와 `/api/auth/**`는 공개, 나머지는 `Authorization: Bearer <accessToken>`이 필요하다. 인증 실패는 401, 잘못된 요청은 400이고 본문은 `{"message": "..."}`이다.
+접근 규칙: `GET /api/tracks/**`, `GET /api/clips/**`와 `/api/auth/**`는 공개, 나머지는 `Authorization: Bearer <accessToken>`이 필요하다. 인증 실패는 401, 잘못된 요청은 400이고 본문은 `{"message": "..."}`이다. 지운 사용자의 토큰은 공개 경로에서도 401이다.
 
 **오류 응답은 어디서 나든 `{"message"}` 하나다.** `ErrorContractTest`가 실제 포트로 확인한다.
 - 사용자에게 보일 문구는 `ApiException`으로만 낸다. 그 밖의 예외(`IllegalArgumentException` 포함)는 버그나 장애로 보고, 로그에 남긴 뒤 500과 일반 문구로 답한다. 내부 메시지는 내보내지 않는다.
@@ -193,8 +206,10 @@ Next.js(App Router), TypeScript strict, `any` 금지(ESLint). 패키지는 정�
 - **보내기 전 확인**(`src/lib/uploadRules.ts`): 형식(확장자)과 크기, 제목 100자, 캡션 300자를 브라우저에서 먼저 본다. 백엔드(`application.yml`, `UploadFormat`, `*Dtos`)와 중복이므로 값을 바꾸면 함께 바꾼다. 최종 검사는 서버가 한다.
 - **로그인 요구**: `/upload`, `/me/uploads`, `/me/profile`은 로그아웃 상태면 `/login?next=<지금 주소>`로 보낸다. `next`는 같은 출처의 상대 경로만 받는다(`safeNext`, 오픈 리다이렉트 방지).
 - **이 곡 부르기**: 완료된 트랙 상세에 `/upload?tab=clips&trackId=ID` 링크가 있다. 클립 폼은 그 곡을 미리 골라 둔다. 부른 곡 후보는 검색이 없어 최근 완료된 트랙 50개와 그 곡이다.
+- **트랙과 클립 삭제**(`/me/uploads`): 줄마다 "삭제" 버튼이 있다. 줄 전체가 링크라 버튼은 링크 밖(오른쪽)에 둔다. 한 번 확인("되돌릴 수 없습니다")한 뒤 `DELETE /api/tracks/{id}`, `/api/clips/{id}`를 보내고, 성공하면 다음 목록을 기다리지 않고 바로 뺀다. 처리 중과 실패한 항목도 지울 수 있다. 404는 이미 지워진 것이라 성공으로 본다. 실패하면 서버 문구를 그 줄 아래에 보인다.
 - **처리 상태**: 업로드가 끝나면 `/me/uploads`로 간다. `/api/me/tracks`, `/api/me/clips`(최근 50개, 실패 사유 포함)를 보여 주고, `PROCESSING`이 있으면 3초마다 다시 가져오며 모두 끝나면 멈춘다. 탭이 숨겨진 동안에는 가져오지 않는다.
 - **프로필 수정**(`/me/profile`): 헤더의 사진을 누르면 내 프로필(`/users/[id]`)로 가고, 로그인한 본인에게만 보이는 "프로필 수정" 링크로 들어간다. 헤더에 글자 링크를 따로 두지 않아 폰에서도 헤더가 한 줄이다. 이름(`PATCH /api/me`, 앞뒤 공백을 뺀 1~50자. Java와 JS 모두 UTF-16 단위로 센다)과 사진(`PUT`, `DELETE /api/me/avatar`, jpg, png, webp 5MB)을 바꾼다. 셋 다 같은 출처 `/api`를 거쳐 `useAuth().api`로 보낸다. 4.4MB PNG가 rewrites 중계를 통과하는 것을 확인했다. 고른 사진은 `URL.createObjectURL`로 미리 보이고, 지우기는 한 번 확인한다. 성공하면 응답의 사용자를 `session.setUser`로 넣어 헤더를 바로 바꾸고 `router.refresh()`로 서버 화면을 다시 받는다. 사진 주소의 `?v=`가 바뀌어 캐시된 옛 사진이 남지 않는다.
+- **계정 삭제**(`/me/profile` 맨 아래): 무엇이 보이지 않게 되는지와 되돌릴 수 없다는 것(사용자가 되돌릴 방법이 없다는 뜻. 데이터가 완전히 지워진다고 적지 않는다)을 알리고, 이름을 그대로 입력해야 버튼이 켜진다. `DELETE /api/me`가 성공하면 `session.discard()`로 리프레시 쿠키를 지우고(`/auth/logout`) 메모리의 토큰을 버린 뒤 홈을 새로 연다(`lib/navigation`의 `reloadTo`). 상태를 먼저 로그아웃으로 바꾸면 `RequireAuth`가 로그인 화면으로 먼저 보내서, 페이지를 새로 열어 화면 전체를 로그아웃 상태로 그린다.
 - 알려진 한계: 개발용 로그인만 실제로 동작한다. 업로드는 이어 올리기를 하지 않아 끊기면 처음부터 다시 보낸다. 401 뒤 재시도도 파일 전체를 다시 보낸다. 영상 길이(60초)와 소리 유무는 서버만 확인한다. 브라우저 확인은 헤드리스 Chrome으로 했고 실제 기기에서는 해 보지 않았다.
 
 ### 환경변수(웹)
@@ -255,7 +270,7 @@ Next.js(App Router), TypeScript strict, `any` 금지(ESLint). 패키지는 정�
 - **실패 사유는 정해진 문구만 보인다.** 도구의 오류 원문에는 서버 경로가 있어 로그에만 남긴다.
 - **공통 흐름은 한 곳이다.** 선점, 재시도, 종료 처리는 `media/ProcessingJobs`와 `ProcessingQueue`가 맡고, `TrackProcessor`와 `ClipProcessor`는 변환만 한다.
 - **재시도는 3회까지다.** 실패하면 선점을 풀어 다음 주기에 다시 집고, 3회째도 실패하면 `FAILED`로 두며 원본은 보존한다. 재시도 버튼은 없다. 사용자는 삭제 후 다시 올린다.
-- **처리 중에 삭제되면** 완료 갱신이 0행이라 방금 만든 결과 파일을 지우고 끝낸다.
+- **지운 항목은 선점하지 않고, 선점한 뒤에 지워지면 끝까지 처리한다**(소프트 딜리트라 행이 남는다). 완료 갱신이 0행이면 다른 워커가 먼저 끝낸 것이고 결과 키가 같아 그 행이 파일을 가리키므로 지우지 않는다. 하드 딜리트 때의 "행이 없으면 결과 파일을 지운다"는 없앴다. 지운 행을 "없음"으로 보는 조회로 그 규칙을 남겼다면 지운 항목의 결과 파일을 지웠을 것이다.
 - **wav만 다시 인코딩한다.** AAC-LC, 스테레오 256kbps(모노는 128kbps), 48kHz 초과는 48kHz로 낮춘다. `+faststart`로 Range 재생이 바로 시작되게 한다.
 - **m4a는 다시 인코딩하지 않고 재생 정보(moov)만 앞으로 옮긴다**(`-c copy -movflags +faststart`, 오디오 스트림만, 커버 그림 스트림은 버림). 휴대폰과 ffmpeg 기본값은 moov를 파일 끝에 두어 브라우저가 재생 전에 파일 끝을 한 번 더 요청했다. 결과 키는 wav와 같은 `tracks/audio/derived/{id}.m4a`이고 원본은 지운다. 오디오 패킷 해시가 원본과 같다(`FfmpegPipelineTest`). mp3는 그대로 두고 파형만 만든다.
 - **파형**은 8kHz 모노로 디코딩해 10ms 블록의 최대 진폭을 모으고, 100개 구간으로 묶어 가장 큰 값이 100이 되게 맞춘다.
@@ -329,6 +344,7 @@ Next.js(App Router), TypeScript strict, `any` 금지(ESLint). 패키지는 정�
 
 ## 결정 기록
 - 트랙과 클립 테이블 분리.
+- 트랙, 클립, 계정 삭제는 소프트 딜리트(`deleted_at`)다. 전역 필터 대신 조회마다 조건을 적고 테스트로 지킨다. 지운 계정의 소셜 연결은 남기되 다시 로그인하면 새 계정을 만든다.
 - 영상은 서버에서 H.264 mp4로 변환한다. 처음에는 서버 변환 없이 클라이언트가 썸네일을 뽑는 안이었으나, 아이폰 HEVC가 브라우저에서 재생되지 않을 수 있고 원본이 커서 뒤집었다.
 - 웹 타입은 `docs/openapi.json`에서 생성하고 `gen:api:check`로 일치를 지킨다. 스타일은 CSS 변수(디자인 토큰)로만 정한다.
 - 프로필 사진과 트랙 커버는 서버가 JPEG로 다시 만든다(형식 검증, EXIF 제거). 사진은 정사각 256px, 커버는 긴 변 1024px 이하. 응답에는 저장소 키 대신 URL을 낸다.

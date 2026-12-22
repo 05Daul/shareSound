@@ -23,6 +23,11 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long
     @Query("update RefreshToken t set t.revoked = true where t.family = :family")
     void revokeFamily(@Param("family") String family);
 
+    /** 계정을 지울 때 모든 기기의 로그인을 끊는다. */
+    @Modifying(clearAutomatically = true)
+    @Query("update RefreshToken t set t.revoked = true where t.user.id = :userId")
+    int revokeAllOfUser(@Param("userId") Long userId);
+
     @Query("select count(t) from RefreshToken t where t.family = :family and t.usedAt is null and t.revoked = false")
     long countLive(@Param("family") String family);
 

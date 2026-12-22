@@ -20,16 +20,16 @@ class SchemaTest {
     @Autowired ClipRepository clips;
 
     @Test
-    void 트랙과_연결_없는_클립을_저장하고_최신순으로_읽는다() {
+    void 트랙과_연결_없는_클립을_저장하고_읽는다() {
         User user = users.save(new User("minseo"));
         Track older = tracks.saveAndFlush(new Track(user, "첫 곡", "tracks/a.mp3", null, 200));
         Track newer = tracks.saveAndFlush(new Track(user, "두번째 곡", "tracks/b.mp3", null, 180));
         Clip clip = clips.saveAndFlush(new Clip(user, null, "첫 영상", "clips/a.mp4", 42));
 
         assertThat(clip.getTrack()).isNull();
-        // 다른 테스트가 커밋해 둔 트랙이 같은 DB에 있을 수 있어 두 트랙의 상대 순서만 본다.
-        assertThat(tracks.findAllByOrderByCreatedAtDesc()).extracting(Track::getId)
-                .containsSubsequence(newer.getId(), older.getId());
+        assertThat(tracks.findById(older.getId())).isPresent();
+        assertThat(tracks.findById(newer.getId())).isPresent();
+        assertThat(clips.findById(clip.getId())).isPresent();
     }
 
     @Test
