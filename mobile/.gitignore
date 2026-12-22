@@ -1,0 +1,13 @@
+node_modules/
+.expo/
+dist/
+web-build/
+coverage/
+*.tsbuildinfo
+# expo start가 만드는 타입 파일
+expo-env.d.ts
+# 네이티브 폴더는 커밋하지 않는다(prebuild로 만든다).
+/ios/
+/android/
+.env
+.env.*
