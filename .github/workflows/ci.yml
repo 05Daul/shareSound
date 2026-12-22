@@ -20,6 +20,21 @@ jobs:
     defaults:
       run:
         working-directory: backend
+    # 운영과 같은 PostgreSQL 16. 테스트를 H2와 이것으로 두 번 돌린다. 이 DB는 작업마다 새로 뜨고 끝나면 사라진다.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: sharesound_ci
+          POSTGRES_USER: sharesound
+          POSTGRES_PASSWORD: sharesound # secret-ok CI 전용 임시 DB
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U sharesound -d sharesound_ci"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -30,10 +45,21 @@ jobs:
       # 실제 변환 테스트(FfmpegPipelineTest 등)는 ffmpeg가 없으면 건너뛴다. CI에서는 건너뛰지 않게 설치한다.
       - name: ffmpeg 설치
         run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
-      - name: 테스트
+      # 로컬 기본과 같은 H2. 개발자가 준비 없이 돌리는 테스트가 깨지지 않게 지킨다(PostgreSQL 전용 SQL 등).
+      - name: 테스트(H2)
         run: ./gradlew test --no-daemon
       # 건너뛴 테스트가 있거나 결과 파일이 없으면 실패한다. ffmpeg 설치가 깨지면 변환 테스트가 조용히 빠지기 때문이다.
-      - name: 건너뛴 테스트 없음 확인
+      - name: 건너뛴 테스트 없음 확인(H2)
+        working-directory: .
+        run: .github/scripts/check-no-skipped-tests.sh
+      # 운영과 같은 DB. H2에서만 통과하는 SQL과 타입을 잡는다. 같은 테스트 전체를 다시 돌린다(컴파일은 다시 하지 않는다).
+      # 시간대를 UTC가 아닌 곳으로 둔다. 러너 기본값(UTC)에서는 JVM 시간대와 DB 시각이 어긋나는 실수가 드러나지 않는다.
+      - name: 테스트(PostgreSQL)
+        env:
+          TEST_DB_URL: jdbc:postgresql://localhost:5432/sharesound_ci
+          TZ: Asia/Seoul
+        run: ./gradlew test --no-daemon
+      - name: 건너뛴 테스트 없음 확인(PostgreSQL)
         working-directory: .
         run: .github/scripts/check-no-skipped-tests.sh
       - name: 테스트 결과 보관
