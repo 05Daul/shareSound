@@ -142,7 +142,7 @@ export interface paths {
         get: operations["userMe"];
         put?: never;
         post?: never;
-        delete?: never;
+        delete: operations["accountDelete"];
         options?: never;
         head?: never;
         patch: operations["userRename"];
@@ -770,6 +770,40 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ProfileResponse"];
                 };
+            };
+            /** @description 로그인이 필요합니다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 오류. 본문은 {"message": "..."} */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    accountDelete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description 로그인이 필요합니다. */
             401: {
