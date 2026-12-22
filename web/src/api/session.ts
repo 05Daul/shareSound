@@ -22,6 +22,11 @@ export type Session = {
   /** 성공하면 null, 실패하면 보여 줄 문구. */
   signInDev: (name: string) => Promise<string | null>;
   signOut: () => Promise<void>;
+  /**
+   * 계정을 지운 뒤에 부른다. 리프레시 쿠키를 지우고(웹 서버 /auth/logout) 메모리의 토큰을 버린다.
+   * 상태는 바꾸지 않는다. 바꾸면 로그인이 필요한 화면(RequireAuth)이 먼저 로그인 화면으로 보내므로, 부르는 쪽이 페이지를 새로 연다.
+   */
+  discard: () => Promise<void>;
   /** 이름이나 사진을 바꾼 뒤 서버가 돌려준 사용자로 바꾼다. 로그인 상태가 아니면 아무것도 하지 않는다. */
   setUser: (user: UserResponse) => void;
   /** openapi-fetch의 fetch 자리에 넣는다. 토큰을 붙이고, 401이면 한 번 갱신한 뒤 다시 보낸다. */
@@ -118,6 +123,10 @@ export function createSession({
     },
     async signOut() {
       set({ status: "signedOut" }, null);
+      await post("/auth/logout").catch(() => undefined);
+    },
+    async discard() {
+      accessToken = null;
       await post("/auth/logout").catch(() => undefined);
     },
     setUser(user) {

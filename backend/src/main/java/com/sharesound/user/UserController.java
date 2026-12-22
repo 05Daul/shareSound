@@ -39,7 +39,7 @@ public class UserController {
 
     @GetMapping("/api/me")
     ProfileResponse me(@AuthenticationPrincipal Jwt jwt) {
-        return service.profile(userId(jwt));
+        return service.myProfile(userId(jwt));
     }
 
     @PatchMapping("/api/me")

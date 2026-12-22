@@ -16,14 +16,19 @@ public class FakeVideoProcessor implements VideoProcessor {
     public volatile int failures;
     /** 변환 도중에 실행할 동작(처리 중 삭제 같은 경합을 흉내 낸다). */
     public volatile Runnable onTranscode;
+    /** 업로드 검사(ffprobe) 도중에 실행할 동작(업로드하는 사이의 계정 삭제 같은 경합을 흉내 낸다). */
+    public volatile Runnable onProbe;
 
     public void reset() {
         failures = 0;
         onTranscode = null;
+        onProbe = null;
     }
 
     @Override
     public VideoInfo probe(Path file, UploadFormat format) {
+        Runnable probeHook = onProbe;
+        if (probeHook != null) probeHook.run();
         try {
             if (new String(Files.readAllBytes(file), StandardCharsets.ISO_8859_1).contains("BADVIDEO")) {
                 throw new InvalidMediaException("올바른 영상 파일이 아닙니다.");

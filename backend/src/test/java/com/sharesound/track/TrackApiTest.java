@@ -302,7 +302,7 @@ class TrackApiTest {
 
     // ---- 삭제 ----
     @Test
-    void 남의_트랙은_지울_수_없고_내_트랙은_파일까지_지워진다() throws Exception {
+    void 남의_트랙은_지울_수_없고_내_트랙은_보이지_않게_되지만_파일은_남는다() throws Exception {
         String owner = login("del1");
         String other = login("del2");
         String id = uploadReady(owner, "지울 곡");
@@ -314,7 +314,8 @@ class TrackApiTest {
 
         mvc.perform(delete("/api/tracks/" + id).header("Authorization", "Bearer " + owner)).andExpect(status().isNoContent());
         mvc.perform(get("/api/tracks/" + id)).andExpect(status().isNotFound());
-        assertThat(storage.load(audioKey).exists()).isFalse();
+        assertThat(storage.load(audioKey).exists()).isTrue();
+        assertThat(tracks.findAnyById(Long.valueOf(id)).orElseThrow().getDeletedAt()).isNotNull();
     }
 
     @Test
@@ -323,11 +324,12 @@ class TrackApiTest {
         String id = uploadOk(owner, "처리 중 삭제");
         String key = tracks.findById(Long.valueOf(id)).orElseThrow().getAudioKey();
         mvc.perform(delete("/api/tracks/" + id).header("Authorization", "Bearer " + owner)).andExpect(status().isNoContent());
-        assertThat(storage.load(key).exists()).isFalse();
+        assertThat(storage.load(key).exists()).isTrue();
+        assertThat(tracks.findById(Long.valueOf(id))).isEmpty();
     }
 
     @Test
-    void 클립이_가리키는_트랙도_지워지고_클립은_남는다() throws Exception {
+    void 클립이_가리키는_트랙을_지워도_클립과_연결은_남는다() throws Exception {
         String owner = login("del3");
         String id = uploadReady(owner, "클립 있는 곡");
         Track track = tracks.findById(Long.valueOf(id)).orElseThrow();
@@ -336,6 +338,6 @@ class TrackApiTest {
 
         mvc.perform(delete("/api/tracks/" + id).header("Authorization", "Bearer " + owner)).andExpect(status().isNoContent());
 
-        assertThat(clips.findById(clip.getId()).orElseThrow().getTrack()).isNull();
+        assertThat(clips.findById(clip.getId()).orElseThrow().getTrack().getId()).as("DB의 연결은 그대로").isEqualTo(track.getId());
     }
 }

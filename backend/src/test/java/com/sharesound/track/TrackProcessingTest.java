@@ -127,14 +127,32 @@ class TrackProcessingTest {
     }
 
     @Test
-    void 변환하는_사이에_삭제되면_결과_파일을_지운다() throws Exception {
+    void 변환하는_사이에_지워지면_끝까지_처리하고_결과_파일을_남긴다() throws Exception {
         Track t = newTrack("wav");
-        fake.onTranscode = () -> tracks.deleteById(t.getId());
+        fake.onTranscode = () -> jdbc.update("update tracks set deleted_at = current_timestamp where id = ?", t.getId());
 
         processor.process(t.getId());
 
-        assertThat(tracks.findById(t.getId())).isEmpty();
-        assertThat(storage.load("tracks/audio/derived/" + t.getId() + ".m4a").exists()).isFalse();
+        assertThat(tracks.findById(t.getId())).as("지운 트랙은 보이지 않는다").isEmpty();
+        Track done = tracks.findAnyById(t.getId()).orElseThrow();
+        assertThat(done.getStatus()).isEqualTo(TrackStatus.READY);
+        assertThat(done.getDeletedAt()).isNotNull();
+        assertThat(storage.load(done.getAudioKey()).exists()).as("되살리면 바로 재생된다").isTrue();
+    }
+
+    @Test
+    void 지운_트랙은_워커가_집지_않는다() throws Exception {
+        jdbc.update("update tracks set status = 'FAILED' where status = 'PROCESSING'");
+        Track t = newTrack("wav");
+        jdbc.update("update tracks set deleted_at = current_timestamp where id = ?", t.getId());
+
+        assertThat(worker.runOnce()).isZero();
+        assertThat(tracks.findAnyById(t.getId()).orElseThrow().getAttempts()).isZero();
+        assertThat(storage.load(t.getAudioKey()).exists()).isTrue();
+
+        jdbc.update("update tracks set deleted_at = null where id = ?", t.getId());
+        assertThat(worker.runOnce()).as("되살리면 다시 집는다").isEqualTo(1);
+        assertThat(reload(t).getStatus()).isEqualTo(TrackStatus.READY);
     }
 
     @Test

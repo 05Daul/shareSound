@@ -1,6 +1,5 @@
 package com.sharesound.track;
 
-import com.sharesound.clip.ClipRepository;
 import com.sharesound.common.ApiException;
 import com.sharesound.common.PageResponse;
 import com.sharesound.common.Paging;
@@ -15,26 +14,24 @@ import com.sharesound.media.ImageUploads;
 import com.sharesound.media.InvalidMediaException;
 import com.sharesound.playcount.PlayCounter;
 import com.sharesound.playcount.PlayCounter.Viewer;
+import com.sharesound.user.User;
 import com.sharesound.user.UserRepository;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Arrays;
-import java.util.List;
-import java.util.Optional;
-import java.util.stream.Collectors;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.core.io.Resource;
 import org.springframework.http.HttpStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
 @Service
@@ -42,31 +39,35 @@ public class TrackService {
     private static final Logger log = LoggerFactory.getLogger(TrackService.class);
 
     private final TrackRepository tracks;
-    private final ClipRepository clips;
     private final UserRepository users;
     private final UploadFiles files;
     private final UploadProperties limits;
     private final AudioProcessor audio;
     private final ImageUploads imageUploads;
     private final PlayCounter playCounter;
+    private final TransactionTemplate tx;
+    private final Clock clock;
 
-    public TrackService(TrackRepository tracks, ClipRepository clips, UserRepository users,
+    public TrackService(TrackRepository tracks, UserRepository users,
                         UploadFiles files, UploadProperties limits, AudioProcessor audio, ImageUploads imageUploads,
-                        PlayCounter playCounter) {
+                        PlayCounter playCounter, PlatformTransactionManager txManager, Clock clock) {
         this.tracks = tracks;
-        this.clips = clips;
         this.users = users;
         this.files = files;
         this.limits = limits;
         this.audio = audio;
         this.imageUploads = imageUploads;
         this.playCounter = playCounter;
+        this.tx = new TransactionTemplate(txManager);
+        this.clock = clock;
     }
 
     /**
      * 크기, 형식, ffprobe 검증을 모두 통과한 뒤에만 저장소에 쓴다. 트랙은 PROCESSING으로 시작하고,
      * 변환과 파형 계산은 워커가 맡는다. 커버는 JPEG로 다시 만들어 저장한다(EXIF 제거). DB 저장이 실패하면 방금 쓴 파일을 지운다.
      * 오래 걸리는 ffprobe 동안 DB 연결을 잡지 않도록 이 메서드는 트랜잭션으로 감싸지 않는다.
+     * 행은 사용자 행을 잠근 짧은 트랜잭션에서 넣는다. 그 사이에 계정이 지워졌으면 401이고 방금 쓴 파일을 지운다
+     * (지운 사용자에게 살아 있는 트랙이 생기지 않는다).
      */
     public TrackResponse upload(Long userId, TrackMeta meta, MultipartFile audioFile, MultipartFile cover) {
         UploadFormat audioFormat = files.check(audioFile, UploadFormat.audioFormats(), limits.maxAudio().toBytes(), "음원");
@@ -79,9 +80,13 @@ public class TrackService {
         try {
             audioKey = files.store("tracks/audio", audioFormat, audioFile);
             if (coverFormat != null) coverKey = imageUploads.store("tracks/cover", cover, coverFormat, ImageProcessor.Kind.COVER);
-            Track track = new Track(users.getReferenceById(userId), meta.title().trim(), audioKey, coverKey, info.durationSec());
-            Track saved = tracks.saveAndFlush(track);
-            return TrackResponse.from(tracks.findById(saved.getId()).orElseThrow(), true);
+            String storedAudio = audioKey;
+            String storedCover = coverKey;
+            return tx.execute(status -> {
+                User owner = users.lockLiveById(userId).orElseThrow(ApiException::accountGone);
+                Track saved = tracks.saveAndFlush(new Track(owner, meta.title().trim(), storedAudio, storedCover, info.durationSec()));
+                return TrackResponse.from(tracks.findById(saved.getId()).orElseThrow(), true);
+            });
         } catch (RuntimeException | IOException e) {
             files.deleteQuietly(audioKey);
             files.deleteQuietly(coverKey);
@@ -116,15 +121,15 @@ public class TrackService {
     public PageResponse<TrackResponse> list(Long userId, int page, int size) {
         PageRequest request = pageRequest(page, size);
         Page<Track> result = userId == null
-                ? tracks.findByStatus(TrackStatus.READY, request)
-                : tracks.findByUserIdAndStatus(userId, TrackStatus.READY, request);
+                ? tracks.findByStatusAndDeletedAtIsNull(TrackStatus.READY, request)
+                : tracks.findByUserIdAndStatusAndDeletedAtIsNull(userId, TrackStatus.READY, request);
         return page(result, false);
     }
 
     /** 내 트랙 전부. 처리 중과 실패한 트랙, 실패 사유도 보인다. */
     @Transactional(readOnly = true)
     public PageResponse<TrackResponse> mine(Long userId, int page, int size) {
-        return page(tracks.findByUserId(userId, pageRequest(page, size)), true);
+        return page(tracks.findByUserIdAndDeletedAtIsNull(userId, pageRequest(page, size)), true);
     }
 
     private static PageResponse<TrackResponse> page(Page<Track> result, boolean forOwner) {
@@ -169,20 +174,20 @@ public class TrackService {
         return new ApiException(HttpStatus.CONFLICT, message);
     }
 
-    /** 소유자만 지울 수 있다. 파일은 DB 삭제가 커밋된 뒤에 지운다. */
+    /**
+     * 소유자만 지울 수 있다. 소프트 딜리트라 행과 파일은 남고 지운 시각만 적는다. 이미 지웠으면 404다.
+     * 이 곡을 부른 클립의 연결(track_id)은 그대로 두고 응답에서만 비운다. 처리 중이던 트랙은 워커가 끝까지 처리한다.
+     */
     @Transactional
     public void delete(Long userId, Long id) {
         Track track = find(id);
         if (!track.getUser().getId().equals(userId)) throw ApiException.forbidden("내 트랙만 삭제할 수 있습니다.");
-        List<String> keys = Arrays.asList(track.getAudioKey(), track.getCoverKey());
-        clips.detachTrack(id);
-        tracks.delete(track);
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                keys.forEach(files::deleteQuietly);
-            }
-        });
+        if (tracks.softDelete(id, now()) == 0) throw ApiException.notFound("트랙을 찾을 수 없습니다."); // 동시에 지웠다
+    }
+
+    /** DB는 마이크로초까지 저장한다. 같은 시각으로 비교할 수 있게 미리 자른다. */
+    private Instant now() {
+        return clock.instant().truncatedTo(ChronoUnit.MICROS);
     }
 
     private Track find(Long id) {

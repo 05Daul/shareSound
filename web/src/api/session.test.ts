@@ -152,6 +152,17 @@ describe("session", () => {
     expect((await api.GET("/api/me")).response.status).toBe(401);
   });
 
+  it("계정을 지운 뒤의 discard는 쿠키와 토큰을 버리고, 화면이 튀지 않게 상태는 그대로 둔다", async () => {
+    const w = world();
+    const { session } = tab(w, sharedLock());
+    await session.refresh();
+    await session.discard();
+
+    expect(w.cookie()).toBeNull();
+    expect(await session.token()).toBeNull();
+    expect(session.getState()).toEqual({ status: "signedIn", user });
+  });
+
   it("되살리기에 실패하면(쿠키 없음) 로그아웃 상태가 된다", async () => {
     const w = world();
     await w.fetch("/auth/logout", { method: "POST" });

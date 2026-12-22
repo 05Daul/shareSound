@@ -64,6 +64,7 @@
 - 테스트 설정은 `src/test/resources/config/application.yml`에 다른 값만 둔다. `src/test/resources/application.yml`을 만들면 운영 설정을 통째로 가린다(가린 채로 설정이 어긋나도 몰랐던 이력).
 - 미디어 응답은 `MediaDelivery`로 보낸다(캐시, ETag, 버전 주소). 응답에 캐시 정보를 직접 붙이지 않으면 Spring Security가 `no-store`를 채워 매번 파일 전체를 다시 받았고, 운영체제 스레드에서는 받기를 멈춘 재생기가 요청 스레드를 모두 붙잡았다.
 - 사용자에게 보일 오류는 `ApiException`으로만 던진다. 다른 예외는 500이 되고 문구가 감춰진다. 오류 응답은 MockMvc가 아니라 실제 포트로 시험한다(`ErrorContractTest`. 서버 오류가 401로 나가던 것을 MockMvc가 놓친 이력).
+- 삭제는 소프트 딜리트다. 사용자, 트랙, 클립을 읽는 조회에는 `deleted_at is null` 조건을 적는다(전역 필터 없음). `SoftDeleteQueryTest`가 지키고, 새 GET 경로는 `DeletionTest`에 검사를 더한다.
 - 커밋 훅은 파일 이름과 내용을 구분해 검사한다. `:`로 이어 붙였을 때 `tokens.*.ts`의 평범한 줄을 비밀값으로 막았고, `<`로 시작하는 줄(HTML, XML)은 통째로 검사에서 빠져 실제 비밀값을 놓쳤다(`.githooks/pre-commit.test.sh`).
 - 실수 이력이 생기면 이 항목에 한두 줄로 추가한다.
 

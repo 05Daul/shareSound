@@ -24,6 +24,10 @@ public class User {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
+    /** 지운 시각. 비어 있으면 살아 있다. 지운 사용자는 어느 API에도 나오지 않는다. */
+    @Column(name = "deleted_at")
+    private Instant deletedAt;
+
     protected User() {}
 
     public User(String name) {
@@ -40,4 +44,5 @@ public class User {
     public String getEmail() { return email; }
     public String getAvatarKey() { return avatarKey; }
     public Instant getCreatedAt() { return createdAt; }
+    public Instant getDeletedAt() { return deletedAt; }
 }

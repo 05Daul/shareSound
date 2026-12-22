@@ -1,13 +1,14 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useId, useState, type FormEvent } from "react";
 import type { ProfileResponse, UserResponse } from "@/api/types";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { Avatar } from "@/components/ui/Avatar";
 import { Button } from "@/components/ui/Button";
 import { FileField } from "@/components/ui/FileField";
 import { TextField } from "@/components/ui/TextField";
+import { reloadTo } from "@/lib/navigation";
 import { acceptOf, AVATAR_RULE, checkFile, checkName, hintOf } from "@/lib/uploadRules";
 import styles from "./ProfileEditor.module.css";
 
@@ -32,7 +33,7 @@ function usePreview(file: File | null): string | null {
   return preview && preview.file === file ? preview.url : null;
 }
 
-/** 이름과 프로필 사진 바꾸기. RequireAuth 안에 두어 로그인한 사용자에게만 그린다. */
+/** 이름과 프로필 사진 바꾸기, 계정 삭제. RequireAuth 안에 두어 로그인한 사용자에게만 그린다. */
 export function ProfileEditor() {
   const { state } = useAuth();
   return state.status === "signedIn" ? <Editor user={state.user} /> : null;
@@ -159,7 +160,84 @@ function Editor({ user }: { user: UserResponse }) {
           </div>
         ) : null}
       </form>
+
+      <AccountDeletion user={user} />
     </div>
+  );
+}
+
+/**
+ * 계정 삭제. 되돌릴 수 없으므로 무엇이 사라지는지 알리고, 이름을 그대로 입력해야 버튼이 켜진다.
+ * 지우면 리프레시 쿠키를 지우고 홈을 새로 열어 화면 전체를 로그아웃 상태로 그린다.
+ * 서버는 데이터를 바로 없애지 않고 보이지 않게만 한다(소프트 딜리트). 사용자가 되돌릴 방법이 없다는 뜻에서 "되돌릴 수 없다"고 적는다.
+ */
+function AccountDeletion({ user }: { user: UserResponse }) {
+  const { session, api } = useAuth();
+  const headingId = useId();
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+
+  async function remove() {
+    setBusy(true);
+    setFailure(null);
+    try {
+      const { response, error } = await api.DELETE("/api/me");
+      if (!response.ok) {
+        setFailure(error?.message || `계정을 지우지 못했습니다 (${response.status})`);
+        setBusy(false);
+        return;
+      }
+    } catch {
+      setFailure(OFFLINE);
+      setBusy(false);
+      return;
+    }
+    await session.discard();
+    reloadTo("/");
+  }
+
+  function close() {
+    setOpen(false);
+    setTyped("");
+    setFailure(null);
+  }
+
+  return (
+    <section className={styles.section} aria-labelledby={headingId} data-kind="video">
+      <h2 id={headingId} className={styles.heading}>
+        계정 삭제
+      </h2>
+      <p className={styles.note}>
+        계정을 지우면 프로필과 내가 올린 트랙, 클립이 더 이상 보이지 않고 모든 기기에서 로그아웃됩니다. 다른 사람이 내 곡을 부른 클립은 남지만 부른 곡
+        표시는 사라집니다. 되돌릴 수 없습니다. 같은 계정으로 다시 로그인하면 빈 새 계정이 만들어집니다.
+      </p>
+      {open ? (
+        <div className={styles.confirm} role="group" aria-label="계정 삭제 확인">
+          <TextField label={`확인을 위해 이름(${user.name})을 입력하세요`} value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" disabled={busy} />
+          {failure ? (
+            <p role="alert" className={styles.error}>
+              {failure}
+            </p>
+          ) : null}
+          <div className={styles.actions}>
+            <Button kind="video" onClick={() => void remove()} disabled={busy || typed !== user.name}>
+              계정 삭제
+            </Button>
+            <Button variant="quiet" onClick={close} disabled={busy}>
+              취소
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className={styles.actions}>
+          <Button variant="quiet" onClick={() => setOpen(true)}>
+            계정 삭제…
+          </Button>
+        </div>
+      )}
+    </section>
   );
 }
 

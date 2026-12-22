@@ -20,6 +20,10 @@ public class SocialAccount {
     @Column(name = "provider_user_id", nullable = false, length = 100)
     private String providerUserId;
 
+    /** 살아 있는 연결은 TRUE, 계정을 지워 끊긴 연결은 NULL이다. 유일 제약이 살아 있는 연결에만 걸리게 하려는 값이다(V7). */
+    @Column
+    private Boolean active = Boolean.TRUE;
+
     protected SocialAccount() {}
 
     public SocialAccount(User user, String provider, String providerUserId) {

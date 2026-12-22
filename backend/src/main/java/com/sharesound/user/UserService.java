@@ -35,20 +35,29 @@ public class UserService {
         this.limits = limits;
     }
 
+    /** 지운 사용자는 404다. 개수는 완료(READY)되고 지우지 않은 것만 센다. */
     public ProfileResponse profile(Long id) {
-        User user = find(id);
-        return new ProfileResponse(user.getId(), user.getName(), UserDtos.avatarUrlOf(user),
-                user.getCreatedAt(), tracks.countByUserIdAndStatus(id, TrackStatus.READY),
-                clips.countByUserIdAndStatus(id, TrackStatus.READY));
+        return profileOf(find(id));
+    }
+
+    /** 내 프로필. 토큰은 유효했지만 그 사이에 계정이 지워졌으면 401이다. */
+    public ProfileResponse myProfile(Long id) {
+        return profileOf(me(id));
+    }
+
+    private ProfileResponse profileOf(User user) {
+        Long id = user.getId();
+        return new ProfileResponse(id, user.getName(), UserDtos.avatarUrlOf(user),
+                user.getCreatedAt(), tracks.countByUserIdAndStatusAndDeletedAtIsNull(id, TrackStatus.READY),
+                clips.countByUserIdAndStatusAndDeletedAtIsNull(id, TrackStatus.READY));
     }
 
     /** 표시 이름이라 중복을 허용한다. 앞뒤 공백은 지운다. */
     public ProfileResponse rename(Long id, String name) {
         String trimmed = name.trim();
         if (trimmed.isEmpty() || trimmed.length() > User.NAME_MAX) throw ApiException.badRequest("이름은 1~50자여야 합니다.");
-        find(id);
-        users.rename(id, trimmed);
-        return profile(id);
+        if (users.rename(id, trimmed) == 0) throw ApiException.accountGone();
+        return myProfile(id);
     }
 
     /**
@@ -56,22 +65,27 @@ public class UserService {
      * 중간에 서버가 죽어도 옛 사진이 그대로 남는다.
      */
     public ProfileResponse replaceAvatar(Long id, MultipartFile file) {
-        User user = find(id);
+        User user = me(id);
         UploadFormat format = files.check(file, UploadFormat.imageFormats(), limits.maxCover().toBytes(), "사진");
         String newKey = imageUploads.store(AVATAR_FOLDER, file, format, ImageProcessor.Kind.AVATAR);
+        int updated;
         try {
-            users.setAvatarKey(id, newKey);
+            updated = users.setAvatarKey(id, newKey);
         } catch (RuntimeException e) {
             files.deleteQuietly(newKey);
             throw e;
         }
+        if (updated == 0) { // 그 사이에 계정이 지워졌다. 지운 계정의 사진(옛 파일)은 남긴다
+            files.deleteQuietly(newKey);
+            throw ApiException.accountGone();
+        }
         files.deleteQuietly(user.getAvatarKey());
-        return profile(id);
+        return myProfile(id);
     }
 
     public void deleteAvatar(Long id) {
-        String old = find(id).getAvatarKey();
-        users.setAvatarKey(id, null);
+        String old = me(id).getAvatarKey();
+        if (users.setAvatarKey(id, null) == 0) throw ApiException.accountGone();
         files.deleteQuietly(old);
     }
 
@@ -83,6 +97,10 @@ public class UserService {
 
     private User find(Long id) {
         return users.findById(id).orElseThrow(() -> ApiException.notFound("사용자를 찾을 수 없습니다."));
+    }
+
+    private User me(Long id) {
+        return users.findById(id).orElseThrow(ApiException::accountGone);
     }
 
 }

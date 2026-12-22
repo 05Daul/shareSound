@@ -14,11 +14,15 @@ vi.mock("openapi-fetch", async (importOriginal) => {
 const refresh = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, replace: vi.fn(), push: vi.fn() }) }));
 
+const reloadTo = vi.fn();
+vi.mock("@/lib/navigation", () => ({ reloadTo: (path: string) => reloadTo(path) }));
+
 const me = { id: 3, name: "다울", avatarUrl: "/api/users/3/avatar?v=old" as string | null };
 const profile = (over: Partial<typeof me>) => ({ ...me, ...over, createdAt: "2026-01-01T00:00:00Z", trackCount: 0, clipCount: 0 });
 
 type Sent = { method: string; path: string; auth: string | null; body: Request };
 let sent: Sent[];
+let relayed: string[];
 let reply: (req: Request) => Response;
 
 // jsdom의 FormData와 File은 Node의 Request 본문이 되지 못한다. 파일 본문이 실제로 실리는지 보려고 Node의 것으로 바꾼다.
@@ -26,6 +30,8 @@ const NodeFormData = (await new Request("http://x", { method: "POST", body: new 
 
 beforeEach(() => {
   refresh.mockReset();
+  reloadTo.mockReset();
+  relayed = [];
   vi.stubGlobal("FormData", NodeFormData);
   sent = [];
   reply = () => new Response(null, { status: 404 });
@@ -33,6 +39,10 @@ beforeEach(() => {
     "fetch",
     vi.fn(async (input: RequestInfo | URL) => {
       if (input === "/auth/refresh") return Response.json({ accessToken: "tok", user: me });
+      if (typeof input === "string") {
+        relayed.push(input);
+        return new Response(null, { status: 204 });
+      }
       const req = input as Request;
       sent.push({ method: req.method, path: new URL(req.url).pathname, auth: req.headers.get("authorization"), body: req });
       return reply(req);
@@ -141,5 +151,52 @@ describe("ProfileEditor", () => {
     await waitFor(() => expect(headerAvatar().querySelector("img")).toBeNull());
     expect(headerAvatar()).toHaveTextContent("다");
     expect(screen.queryByRole("button", { name: "사진 지우기" })).toBeNull();
+  });
+
+  describe("계정 삭제", () => {
+    it("무엇이 지워지는지 알리고, 이름을 그대로 입력해야 버튼이 켜진다", async () => {
+      await renderEditor();
+      const section = screen.getByRole("region", { name: "계정 삭제" });
+      expect(section).toHaveTextContent("되돌릴 수 없습니다");
+      expect(section).toHaveTextContent("트랙");
+      expect(section).toHaveTextContent("클립");
+      expect(section).toHaveTextContent("프로필");
+
+      fireEvent.click(screen.getByRole("button", { name: "계정 삭제…" }));
+      const confirm = screen.getByRole("button", { name: "계정 삭제" });
+      expect(confirm).toBeDisabled();
+      fireEvent.change(screen.getByLabelText(/확인을 위해 이름\(다울\)을 입력하세요/), { target: { value: "다" } });
+      expect(confirm).toBeDisabled();
+      fireEvent.change(screen.getByLabelText(/확인을 위해 이름/), { target: { value: "다울" } });
+      expect(confirm).toBeEnabled();
+
+      fireEvent.click(screen.getByRole("button", { name: "취소" }));
+      expect(screen.queryByRole("button", { name: "계정 삭제" })).toBeNull();
+      expect(sent).toHaveLength(0);
+    });
+
+    it("지우면 DELETE /api/me를 보내고, 리프레시 쿠키를 지운 뒤 로그아웃 상태로 홈을 새로 연다", async () => {
+      reply = () => new Response(null, { status: 204 });
+      await renderEditor();
+      fireEvent.click(screen.getByRole("button", { name: "계정 삭제…" }));
+      fireEvent.change(screen.getByLabelText(/확인을 위해 이름/), { target: { value: "다울" } });
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "계정 삭제" })));
+
+      await waitFor(() => expect(reloadTo).toHaveBeenCalledWith("/"));
+      expect(sent.map((s) => `${s.method} ${s.path} ${s.auth}`)).toEqual(["DELETE /api/me Bearer tok"]);
+      expect(relayed).toEqual(["/auth/logout"]);
+    });
+
+    it("서버가 거절하면 문구를 보이고 로그인 상태와 쿠키를 그대로 둔다", async () => {
+      reply = () => Response.json({ message: "서버 오류입니다." }, { status: 500 });
+      await renderEditor();
+      fireEvent.click(screen.getByRole("button", { name: "계정 삭제…" }));
+      fireEvent.change(screen.getByLabelText(/확인을 위해 이름/), { target: { value: "다울" } });
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "계정 삭제" })));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent("서버 오류입니다.");
+      expect(relayed).toEqual([]);
+      expect(reloadTo).not.toHaveBeenCalled();
+    });
   });
 });

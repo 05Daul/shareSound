@@ -18,21 +18,22 @@ import com.sharesound.track.UploadFiles;
 import com.sharesound.track.UploadFiles.StoredFile;
 import com.sharesound.track.UploadFormat;
 import com.sharesound.track.UploadProperties;
+import com.sharesound.user.User;
 import com.sharesound.user.UserRepository;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Arrays;
-import java.util.List;
+import java.time.Clock;
+import java.time.temporal.ChronoUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
 @Service
@@ -46,9 +47,12 @@ public class ClipService {
     private final UploadProperties limits;
     private final VideoProcessor video;
     private final PlayCounter playCounter;
+    private final TransactionTemplate tx;
+    private final Clock clock;
 
     public ClipService(ClipRepository clips, TrackRepository tracks, UserRepository users,
-                       UploadFiles files, UploadProperties limits, VideoProcessor video, PlayCounter playCounter) {
+                       UploadFiles files, UploadProperties limits, VideoProcessor video, PlayCounter playCounter,
+                       PlatformTransactionManager txManager, Clock clock) {
         this.clips = clips;
         this.tracks = tracks;
         this.users = users;
@@ -56,12 +60,15 @@ public class ClipService {
         this.limits = limits;
         this.video = video;
         this.playCounter = playCounter;
+        this.tx = new TransactionTemplate(txManager);
+        this.clock = clock;
     }
 
     /**
      * 크기, 형식, ffprobe 검증을 모두 통과한 뒤에만 저장소에 쓴다. 클립은 PROCESSING으로 시작하고,
      * 변환과 썸네일 생성은 워커가 맡는다. DB 저장이 실패하면 방금 쓴 파일을 지운다.
      * 오래 걸리는 ffprobe 동안 DB 연결을 잡지 않도록 이 메서드는 트랜잭션으로 감싸지 않는다.
+     * 행은 사용자 행을 잠근 짧은 트랜잭션에서 넣는다. 그 사이에 계정이 지워졌으면 401이고 방금 쓴 파일을 지운다.
      */
     public ClipResponse upload(Long userId, ClipMeta meta, MultipartFile videoFile) {
         UploadFormat format = files.check(videoFile, UploadFormat.videoFormats(), limits.maxVideo().toBytes(), "영상");
@@ -72,8 +79,12 @@ public class ClipService {
         try {
             key = files.store("clips/video", format, videoFile);
             String caption = meta.caption() == null || meta.caption().isBlank() ? null : meta.caption().trim();
-            Clip saved = clips.saveAndFlush(new Clip(users.getReferenceById(userId), track, caption, key, info.durationSec()));
-            return ClipResponse.from(clips.findById(saved.getId()).orElseThrow(), true);
+            String stored = key;
+            return tx.execute(status -> {
+                User owner = users.lockLiveById(userId).orElseThrow(ApiException::accountGone);
+                Clip saved = clips.saveAndFlush(new Clip(owner, track, caption, stored, info.durationSec()));
+                return ClipResponse.from(clips.findById(saved.getId()).orElseThrow(), true);
+            });
         } catch (RuntimeException | IOException e) {
             files.deleteQuietly(key);
             if (e instanceof IOException) throw new IllegalStateException("파일을 저장하지 못했습니다.", e);
@@ -114,13 +125,13 @@ public class ClipService {
         PageRequest request = Paging.newestFirst(page, size);
         Page<Clip> result;
         if (userId != null && trackId != null) {
-            result = clips.findByUserIdAndTrackIdAndStatus(userId, trackId, TrackStatus.READY, request);
+            result = clips.findByUserAndLiveTrack(userId, trackId, TrackStatus.READY, request);
         } else if (userId != null) {
-            result = clips.findByUserIdAndStatus(userId, TrackStatus.READY, request);
+            result = clips.findByUserIdAndStatusAndDeletedAtIsNull(userId, TrackStatus.READY, request);
         } else if (trackId != null) {
-            result = clips.findByTrackIdAndStatus(trackId, TrackStatus.READY, request);
+            result = clips.findByLiveTrack(trackId, TrackStatus.READY, request);
         } else {
-            result = clips.findByStatus(TrackStatus.READY, request);
+            result = clips.findByStatusAndDeletedAtIsNull(TrackStatus.READY, request);
         }
         return page(result, false);
     }
@@ -128,7 +139,7 @@ public class ClipService {
     /** 내 클립 전부. 처리 중과 실패한 클립, 실패 사유도 보인다. */
     @Transactional(readOnly = true)
     public PageResponse<ClipResponse> mine(Long userId, int page, int size) {
-        return page(clips.findByUserId(userId, Paging.newestFirst(page, size)), true);
+        return page(clips.findByUserIdAndDeletedAtIsNull(userId, Paging.newestFirst(page, size)), true);
     }
 
     private static PageResponse<ClipResponse> page(Page<Clip> result, boolean forOwner) {
@@ -169,19 +180,14 @@ public class ClipService {
         return new ApiException(HttpStatus.CONFLICT, message);
     }
 
-    /** 소유자만 지울 수 있다. 파일은 DB 삭제가 커밋된 뒤에 지운다. */
+    /** 소유자만 지울 수 있다. 소프트 딜리트라 행과 파일은 남고 지운 시각만 적는다. 이미 지웠으면 404다. */
     @Transactional
     public void delete(Long userId, Long id) {
         Clip clip = find(id);
         if (!clip.getUser().getId().equals(userId)) throw ApiException.forbidden("내 클립만 삭제할 수 있습니다.");
-        List<String> keys = Arrays.asList(clip.getVideoKey(), clip.getThumbKey());
-        clips.delete(clip);
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                keys.forEach(files::deleteQuietly);
-            }
-        });
+        if (clips.softDelete(id, clock.instant().truncatedTo(ChronoUnit.MICROS)) == 0) {
+            throw ApiException.notFound("클립을 찾을 수 없습니다."); // 동시에 지웠다
+        }
     }
 
     private Clip find(Long id) {
